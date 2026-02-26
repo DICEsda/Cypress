@@ -9,14 +9,14 @@
     "strict": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "types": ["cypress", "node"],
+    "types": ["node"],
     "baseUrl": ".",
     "paths": {
-      "@fixtures/*": ["cypress/fixtures/*"],
-      "@support/*": ["cypress/support/*"],
-      "@pages/*": ["cypress/support/page-objects/*"]
+      "@fixtures/*": ["tests/fixtures/*"],
+      "@pages/*": ["tests/page-objects/*"],
+      "@lib/*": ["lib/*"]
     }
   },
-  "include": ["cypress/**/*.ts", "cypress.config.ts"],
+  "include": ["tests/**/*.ts", "lib/**/*.ts", "scripts/**/*.ts", "playwright.config.ts"],
   "exclude": ["node_modules"]
 }

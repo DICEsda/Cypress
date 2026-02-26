@@ -1,4 +1,4 @@
-# Security & Safety Guide for Cypress Testing
+# Security & Safety Guide for Playwright Testing
 
 This guide covers how to keep your credentials safe and avoid damaging the application under test.
 
@@ -10,13 +10,11 @@ This guide covers how to keep your credentials safe and avoid damaging the appli
 
 ```typescript
 // ❌ DANGER - Hardcoded credentials
-describe('Login Test', () => {
-  it('should login', () => {
-    cy.visit('/login');
-    cy.get('[data-testid="email"]').type('myemail@example.com'); // ❌ Exposed!
-    cy.get('[data-testid="password"]').type('MyPassword123!'); // ❌ Exposed!
-    cy.get('[data-testid="login-btn"]').click();
-  });
+test('should login', async ({ page }) => {
+  await page.goto('/login');
+  await page.locator('[data-testid="email"]').fill('myemail@example.com'); // ❌ Exposed!
+  await page.locator('[data-testid="password"]').fill('MyPassword123!'); // ❌ Exposed!
+  await page.locator('[data-testid="login-btn"]').click();
 });
 ```
 
@@ -51,8 +49,8 @@ BASE_URL=https://staging.yourfinanceapp.com
 .env.*.local
 *.env
 
-# Cypress env files
-cypress.env.json
+# Playwright auth state
+.auth/
 ```
 
 ### **Step 3: Create `.env.example`** (Template for Team)
@@ -74,82 +72,46 @@ Install dotenv:
 npm install --save-dev dotenv
 ```
 
-Update `cypress.config.ts`:
+Update `playwright.config.ts`:
 
 ```typescript
-import { defineConfig } from 'cypress';
+import { defineConfig } from '@playwright/test';
 import * as dotenv from 'dotenv';
 
 // Load environment variables from .env file
 dotenv.config();
 
 export default defineConfig({
-  e2e: {
-    baseUrl: process.env.BASE_URL || 'http://localhost:3000',
-
-    setupNodeEvents(on, config) {
-      // Pass environment variables to Cypress
-      config.env.TEST_USER_EMAIL = process.env.TEST_USER_EMAIL;
-      config.env.TEST_USER_PASSWORD = process.env.TEST_USER_PASSWORD;
-      config.env.TEST_ADMIN_EMAIL = process.env.TEST_ADMIN_EMAIL;
-      config.env.TEST_ADMIN_PASSWORD = process.env.TEST_ADMIN_PASSWORD;
-
-      return config;
-    },
+  use: {
+    baseURL: process.env.BASE_URL || 'http://localhost:3000',
   },
 });
 ```
+
+Environment variables are accessed directly via `process.env` in Playwright tests — no special config bridge is needed.
 
 ### **Step 5: Use in Tests (Secure Way)**
 
 ```typescript
 // ✅ SAFE - Using environment variables
-describe('Login Test', () => {
-  it('should login securely', () => {
-    cy.visit('/login');
+test.describe('Login Test', () => {
+  test('should login securely', async ({ page }) => {
+    await page.goto('/login');
 
     // Get credentials from environment variables
-    cy.get('[data-testid="email"]').type(Cypress.env('TEST_USER_EMAIL'));
-    cy.get('[data-testid="password"]').type(Cypress.env('TEST_USER_PASSWORD'));
-    cy.get('[data-testid="login-btn"]').click();
+    await page.locator('[data-testid="email"]').fill(process.env.TEST_USER_EMAIL!);
+    await page.locator('[data-testid="password"]').fill(process.env.TEST_USER_PASSWORD!);
+    await page.locator('[data-testid="login-btn"]').click();
 
     // Verify login
-    cy.url().should('include', '/dashboard');
+    await expect(page).toHaveURL(/dashboard/);
   });
 });
 ```
 
 ---
 
-## ✅ Solution 2: Cypress Environment JSON
-
-### **Alternative: Use `cypress.env.json`**
-
-Create `cypress.env.json` (also gitignored):
-
-```json
-{
-  "TEST_USER_EMAIL": "test@example.com",
-  "TEST_USER_PASSWORD": "SecurePass123!",
-  "TEST_ADMIN_EMAIL": "admin@example.com",
-  "TEST_ADMIN_PASSWORD": "AdminPass456!"
-}
-```
-
-**Pros:**
-
-- Cypress-native approach
-- No extra dependencies
-- Automatically loaded by Cypress
-
-**Cons:**
-
-- Separate from other environment variables
-- One more file to manage
-
----
-
-## ✅ Solution 3: CI/CD Secrets (GitHub Actions, GitLab CI)
+## ✅ Solution 2: CI/CD Secrets (GitHub Actions, GitLab CI)
 
 ### **For GitHub Actions**
 
@@ -163,25 +125,31 @@ Create `cypress.env.json` (also gitignored):
 3. Use in workflow:
 
 ```yaml
-# .github/workflows/cypress.yml
-name: Cypress Tests
+# .github/workflows/playwright.yml
+name: Playwright Tests
 
 on: [push, pull_request]
 
 jobs:
-  cypress-run:
+  playwright-run:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
 
-      - name: Run Cypress Tests
-        uses: cypress-io/github-action@v6
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+
+      - name: Run Playwright Tests
         env:
-          # Pass secrets to Cypress
+          # Pass secrets to Playwright
           TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
           TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
           TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
           TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
+        run: npx playwright test
 ```
 
 ---
@@ -200,14 +168,14 @@ jobs:
 ### 2. **Use Different Credentials Per Environment**
 
 ```typescript
-// cypress.config.ts
+// playwright.config.ts
 const environments = {
   staging: {
-    baseUrl: 'https://staging.yourapp.com',
+    baseURL: 'https://staging.yourapp.com',
     userEmail: process.env.STAGING_USER_EMAIL,
   },
   production: {
-    baseUrl: 'https://yourapp.com',
+    baseURL: 'https://yourapp.com',
     userEmail: process.env.PROD_USER_EMAIL, // ❌ Better not to test on prod!
   },
 };
@@ -219,38 +187,44 @@ const environments = {
 - Use password managers (1Password, LastPass) for team sharing
 - Never share credentials via email or Slack
 
-### 4. **Use Session Caching for Performance**
+### 4. **Use `storageState` for Authentication Caching**
 
 ```typescript
-// cypress/support/commands.ts
-Cypress.Commands.add('loginAsUser', () => {
-  cy.session(
-    ['user-session', Cypress.env('TEST_USER_EMAIL')], // Cache key
-    () => {
-      cy.visit('/login');
-      cy.get('[data-testid="email"]').type(Cypress.env('TEST_USER_EMAIL'));
-      cy.get('[data-testid="password"]').type(Cypress.env('TEST_USER_PASSWORD'));
-      cy.get('[data-testid="login-btn"]').click();
-      cy.url().should('include', '/dashboard');
-    },
-    {
-      validate() {
-        // Verify session is still valid
-        cy.getCookie('auth_token').should('exist');
-      },
-    }
-  );
+// tests/auth.setup.ts
+import { test as setup, expect } from '@playwright/test';
+
+setup('authenticate', async ({ page }) => {
+  await page.goto('/login');
+  await page.locator('[data-testid="email"]').fill(process.env.TEST_USER_EMAIL!);
+  await page.locator('[data-testid="password"]').fill(process.env.TEST_USER_PASSWORD!);
+  await page.locator('[data-testid="login-btn"]').click();
+  await expect(page).toHaveURL(/dashboard/);
+
+  // Save signed-in state to reuse across tests
+  await page.context().storageState({ path: '.auth/user.json' });
 });
+```
 
-// Use in tests
-describe('Dashboard Test', () => {
-  beforeEach(() => {
-    cy.loginAsUser(); // Fast, cached login
-  });
+```typescript
+// playwright.config.ts - reference the setup project and storageState
+export default defineConfig({
+  projects: [
+    { name: 'setup', testMatch: /.*\.setup\.ts/ },
+    {
+      name: 'chromium',
+      use: { storageState: '.auth/user.json' },
+      dependencies: ['setup'],
+    },
+  ],
+});
+```
 
-  it('should display dashboard', () => {
-    cy.visit('/dashboard');
-    // Test continues...
+```typescript
+// Use in tests - authentication is automatic via storageState
+test.describe('Dashboard Test', () => {
+  test('should display dashboard', async ({ page }) => {
+    await page.goto('/dashboard');
+    // Test continues... user is already authenticated
   });
 });
 ```
@@ -264,8 +238,8 @@ describe('Dashboard Test', () => {
 ```typescript
 // ❌ DANGER - Testing on production
 export default defineConfig({
-  e2e: {
-    baseUrl: 'https://yourapp.com', // ❌ Real users affected!
+  use: {
+    baseURL: 'https://yourapp.com', // ❌ Real users affected!
   },
 });
 ```
@@ -285,8 +259,8 @@ export default defineConfig({
 ```typescript
 // ✅ SAFE - Testing on staging
 export default defineConfig({
-  e2e: {
-    baseUrl: 'https://staging.yourapp.com', // ✅ Safe sandbox
+  use: {
+    baseURL: 'https://staging.yourapp.com', // ✅ Safe sandbox
   },
 });
 ```
@@ -307,8 +281,8 @@ export default defineConfig({
 
 ```typescript
 // ✅ GOOD - Clearly marked test data
-describe('Add Transaction', () => {
-  it('should add expense', () => {
+test.describe('Add Transaction', () => {
+  test('should add expense', async ({ page }) => {
     const testTransaction = {
       amount: 50.0,
       category: 'Groceries',
@@ -316,9 +290,9 @@ describe('Add Transaction', () => {
       date: '2026-02-12',
     };
 
-    cy.get('[data-testid="add-transaction"]').click();
-    cy.get('[data-testid="amount"]').type(testTransaction.amount.toString());
-    cy.get('[data-testid="description"]').type(testTransaction.description);
+    await page.locator('[data-testid="add-transaction"]').click();
+    await page.locator('[data-testid="amount"]').fill(testTransaction.amount.toString());
+    await page.locator('[data-testid="description"]').fill(testTransaction.description);
     // ... continue test
   });
 });
@@ -337,16 +311,20 @@ describe('Add Transaction', () => {
 ### **Before Each Test Suite (Seed Data)**
 
 ```typescript
-// cypress/support/e2e.ts
-before(() => {
-  // Seed test database with known state
-  cy.task('seedDatabase', {
-    users: [
-      { email: 'test@example.com', role: 'user' },
-      { email: 'admin@example.com', role: 'admin' },
-    ],
-    transactions: [],
-    budgets: [],
+// tests/fixtures/seed.ts or use globalSetup in playwright.config.ts
+import { test } from '@playwright/test';
+
+test.beforeAll(async ({ request }) => {
+  // Seed test database with known state via API
+  await request.post('/api/test/seed', {
+    data: {
+      users: [
+        { email: 'test@example.com', role: 'user' },
+        { email: 'admin@example.com', role: 'admin' },
+      ],
+      transactions: [],
+      budgets: [],
+    },
   });
 });
 ```
@@ -354,42 +332,39 @@ before(() => {
 ### **After Each Test Suite (Cleanup)**
 
 ```typescript
-after(() => {
-  // Clean up test data
-  cy.task('cleanupTestData', {
-    deleteUsersWithPrefix: '[TEST]',
-    deleteTransactionsWithPrefix: '[TEST]',
+test.afterAll(async ({ request }) => {
+  // Clean up test data via API
+  await request.delete('/api/test/cleanup', {
+    data: {
+      deleteUsersWithPrefix: '[TEST]',
+      deleteTransactionsWithPrefix: '[TEST]',
+    },
   });
 });
 ```
 
-### **Implementing Cleanup Tasks**
+### **Implementing Cleanup with Global Setup/Teardown**
 
 ```typescript
-// cypress.config.ts
-import { defineConfig } from 'cypress';
+// global-teardown.ts
+import { request } from '@playwright/test';
 
+async function globalTeardown() {
+  const context = await request.newContext({
+    baseURL: process.env.BASE_URL || 'http://localhost:3000',
+  });
+
+  await context.delete('/api/test/cleanup');
+  await context.dispose();
+}
+
+export default globalTeardown;
+```
+
+```typescript
+// playwright.config.ts
 export default defineConfig({
-  e2e: {
-    setupNodeEvents(on, config) {
-      // Database seeding task
-      on('task', {
-        seedDatabase(data) {
-          // Call your backend API to seed data
-          // Example: POST /api/test/seed
-          return null;
-        },
-
-        cleanupTestData(options) {
-          // Call your backend API to cleanup
-          // Example: DELETE /api/test/cleanup
-          return null;
-        },
-      });
-
-      return config;
-    },
-  },
+  globalTeardown: './global-teardown.ts',
 });
 ```
 
@@ -397,26 +372,33 @@ export default defineConfig({
 
 ## ✅ **Rule #5: Use API Mocking for Read-Only Pages**
 
-### **Intercept and Mock Responses**
+### **Intercept and Mock Responses with `page.route()`**
 
 ```typescript
-describe('Dashboard', () => {
-  beforeEach(() => {
+test.describe('Dashboard', () => {
+  test.beforeEach(async ({ page }) => {
     // Mock API responses - no real data created
-    cy.intercept('GET', '/api/transactions', {
-      fixture: 'transactions.json', // Uses mock data
-    }).as('getTransactions');
+    await page.route('**/api/transactions', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ id: 1, amount: 50, description: 'Mock transaction' }]),
+      })
+    );
 
-    cy.intercept('GET', '/api/budgets', {
-      fixture: 'budgets.json',
-    }).as('getBudgets');
+    await page.route('**/api/budgets', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ id: 1, name: 'Mock budget', limit: 500 }]),
+      })
+    );
 
-    cy.visit('/dashboard');
-    cy.wait(['@getTransactions', '@getBudgets']);
+    await page.goto('/dashboard');
   });
 
-  it('should display dashboard', () => {
-    cy.get('[data-testid="transactions-list"]').should('be.visible');
+  test('should display dashboard', async ({ page }) => {
+    await expect(page.locator('[data-testid="transactions-list"]')).toBeVisible();
     // Test UI without affecting database
   });
 });
@@ -437,31 +419,34 @@ describe('Dashboard', () => {
 
 ```typescript
 // ✅ GOOD - Test creates its own data
-describe('Edit Transaction', () => {
+test.describe('Edit Transaction', () => {
   let transactionId: string;
 
-  beforeEach(() => {
-    // Create test transaction
-    cy.request('POST', '/api/transactions', {
-      amount: 100,
-      description: '[TEST] Transaction for editing',
-    }).then((response) => {
-      transactionId = response.body.id;
+  test.beforeEach(async ({ request }) => {
+    // Create test transaction via API
+    const response = await request.post('/api/transactions', {
+      data: {
+        amount: 100,
+        description: '[TEST] Transaction for editing',
+      },
     });
+    const body = await response.json();
+    transactionId = body.id;
   });
 
-  it('should edit transaction', () => {
-    cy.visit(`/transactions/${transactionId}/edit`);
-    cy.get('[data-testid="amount"]').clear().type('150');
-    cy.get('[data-testid="save"]').click();
+  test('should edit transaction', async ({ page }) => {
+    await page.goto(`/transactions/${transactionId}/edit`);
+    await page.locator('[data-testid="amount"]').clear();
+    await page.locator('[data-testid="amount"]').fill('150');
+    await page.locator('[data-testid="save"]').click();
 
     // Verify change
-    cy.get('[data-testid="amount"]').should('contain', '150');
+    await expect(page.locator('[data-testid="amount"]')).toContainText('150');
   });
 
-  afterEach(() => {
+  test.afterEach(async ({ request }) => {
     // Clean up test transaction
-    cy.request('DELETE', `/api/transactions/${transactionId}`);
+    await request.delete(`/api/transactions/${transactionId}`);
   });
 });
 ```
@@ -472,7 +457,7 @@ describe('Edit Transaction', () => {
 
 ### **Before Running Tests:**
 
-- [ ] ✅ Using `.env` file or `cypress.env.json` for credentials
+- [ ] ✅ Using `.env` file for credentials
 - [ ] ✅ `.env` is in `.gitignore`
 - [ ] ✅ `.env.example` exists for team reference
 - [ ] ✅ `baseUrl` points to staging/test environment
@@ -485,7 +470,7 @@ describe('Edit Transaction', () => {
 - [ ] ✅ Never commit credentials to Git
 - [ ] ✅ Test data prefixed with `[TEST]` or similar
 - [ ] ✅ Tests are isolated (create/cleanup own data)
-- [ ] ✅ Using `cy.session()` for auth caching
+- [ ] ✅ Using `storageState` for auth caching
 
 ### **Before Pushing to Repository:**
 
@@ -527,7 +512,7 @@ git reset HEAD~1  # Undo last commit (if not pushed)
 
 ## 📚 Additional Resources
 
-- **Cypress Environment Variables**: https://docs.cypress.io/guides/guides/environment-variables
+- **Playwright Configuration**: https://playwright.dev/docs/test-configuration
 - **GitHub Secrets**: https://docs.github.com/en/actions/security-guides/encrypted-secrets
 - **Security Best Practices**: https://owasp.org/www-project-top-ten/
 
@@ -536,42 +521,37 @@ git reset HEAD~1  # Undo last commit (if not pushed)
 ## 🎯 Quick Reference: Safe Test Pattern
 
 ```typescript
-// cypress/e2e/transactions/FR-020-add-transaction.cy.ts
-import { TransactionsPage } from '@pages/TransactionsPage';
+// tests/FR-020/FR-020-add-transaction.spec.ts
+import { test, expect } from '@playwright/test';
+import { TransactionsPage } from '../page-objects/TransactionsPage';
 
-describe('FR-020: Add Transaction', { tags: ['@critical', '@transactions'] }, () => {
+test.describe('FR-020: Add Transaction @critical @transactions', () => {
   let transactionsPage: TransactionsPage;
 
-  before(() => {
-    // Login once using cached session
-    cy.loginAsUser();
+  test.beforeEach(async ({ page }) => {
+    transactionsPage = new TransactionsPage(page);
+    await transactionsPage.visit();
   });
 
-  beforeEach(() => {
-    transactionsPage = new TransactionsPage();
-    transactionsPage.visit();
+  test('should add expense transaction', async ({ page }) => {
+    // Arrange - Use test data
+    const testTransaction = {
+      amount: 50,
+      category: 'Groceries',
+      description: `[TEST] Weekly groceries ${Date.now()}`,
+    };
+
+    // Act - Perform test action
+    await transactionsPage.addTransaction(testTransaction);
+
+    // Assert - Verify result
+    await transactionsPage.shouldShowSuccessMessage();
+    await transactionsPage.shouldDisplayTransaction(testTransaction);
   });
 
-  it('should add expense transaction', () => {
-    // Arrange - Use test data from fixture
-    cy.fixture('testData').then((data) => {
-      const testTransaction = {
-        ...data.transactions.expense,
-        description: `[TEST] ${data.transactions.expense.description} ${Date.now()}`,
-      };
-
-      // Act - Perform test action
-      transactionsPage.addTransaction(testTransaction);
-
-      // Assert - Verify result
-      transactionsPage.shouldShowSuccessMessage();
-      transactionsPage.shouldDisplayTransaction(testTransaction);
-    });
-  });
-
-  afterEach(() => {
-    // Cleanup - Remove test data
-    cy.task('cleanupTestTransactions');
+  test.afterEach(async ({ request }) => {
+    // Cleanup - Remove test data via API
+    await request.delete('/api/test/cleanup-transactions');
   });
 });
 ```
@@ -583,7 +563,7 @@ describe('FR-020: Add Transaction', { tags: ['@critical', '@transactions'] }, ()
 ### **For Credentials:**
 
 ✅ Use `.env` files (gitignored)
-✅ Use `Cypress.env()` in tests
+✅ Use `process.env` in tests
 ✅ Use CI/CD secrets for automation
 ✅ Never hardcode credentials
 

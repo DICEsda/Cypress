@@ -1,6 +1,6 @@
-# AGENTS.md - Finance Tracker Cypress Testing Guide
+# AGENTS.md - Finance Tracker Playwright Testing Guide
 
-This document provides coding guidelines and conventions for AI agents working on this Cypress E2E testing project.
+This document provides coding guidelines and conventions for AI agents working on this Playwright E2E testing project.
 
 ---
 
@@ -15,28 +15,33 @@ npm install
 ### Running Tests
 
 ```bash
-# Open Cypress Test Runner (interactive mode)
-npm run cypress:open
+# Open Playwright UI mode (interactive)
+npm run test:ui
 
 # Run all tests (headless)
 npm test
-npm run cypress:run
 
 # Run tests in specific browser
-npm run cypress:run:chrome
-npm run cypress:run:firefox
-npm run cypress:run:edge
+npm run test:chrome
+npm run test:firefox
+npm run test:edge
 
 # Run tests with browser visible
 npm run test:headed
 
 # Run a single test file
-npm run test:spec "cypress/e2e/authentication/FR-001-login.cy.ts"
+npm run test:spec "tests/authentication/FR-001-login.spec.ts"
 
 # Run tests by tag
 npm run test:smoke      # Run smoke tests
 npm run test:critical   # Run critical tests
 npm run test:regression # Run regression tests
+
+# Debug tests (Playwright Inspector)
+npm run test:debug
+
+# Show HTML report
+npm run report:show
 ```
 
 ### Linting & Formatting
@@ -63,19 +68,21 @@ npm run type-check
 ## 📁 Project Structure
 
 ```
-cypress/
-├── e2e/                          # Test files organized by feature area
-│   ├── authentication/           # FR-001 to FR-009
-│   ├── dashboard/                # FR-010 to FR-019
-│   ├── transactions/             # FR-020 to FR-029
-│   ├── budgets/                  # FR-030 to FR-039
-│   └── reports/                  # FR-040 to FR-049
-├── fixtures/                     # Test data (JSON files)
-├── support/
-│   ├── commands.ts               # Custom Cypress commands
-│   ├── e2e.ts                    # Global hooks and setup
-│   ├── page-objects/             # Page Object Models (POMs)
-│   └── helpers/                  # Utility functions
+tests/
+├── auth.setup.ts                    # Authentication setup project
+├── authentication/                  # FR-001 to FR-009
+├── FR-020/                          # FR-020 customer search tests
+├── PD-042/                          # PD-042 category management
+├── dashboard/                       # Dashboard & analytics
+├── tickets/, operations/, fleet/    # Other feature areas
+├── assets/, customers/, settings/
+├── page-objects/                    # Page Object Models
+├── fixtures/                        # Test data + monitoring fixture
+lib/
+├── types/                           # TypeScript type definitions
+├── reporters/                       # Custom reporter, error classifier, uploaders
+├── helpers/                         # Auth navigation helpers
+scripts/                             # Report generation scripts
 ```
 
 ---
@@ -84,7 +91,7 @@ cypress/
 
 ### File Naming Conventions
 
-- **Test files**: `FR-{ID}-{description}.cy.ts` (e.g., `FR-020-add-transaction.cy.ts`)
+- **Test files**: `FR-{ID}-{description}.spec.ts` (e.g., `FR-020-add-transaction.spec.ts`)
 - **Page Objects**: `PascalCase.ts` (e.g., `LoginPage.ts`, `DashboardPage.ts`)
 - **Helper files**: `camelCase.ts` (e.g., `dataGenerators.ts`, `apiHelpers.ts`)
 - **Fixtures**: `camelCase.json` (e.g., `testData.json`, `mockResponses.json`)
@@ -93,79 +100,87 @@ cypress/
 
 Always organize imports in this order:
 
-1. External libraries (Cypress)
-2. Page Objects (using @pages alias)
-3. Support utilities (using @support alias)
-4. Fixtures (using @fixtures alias)
-5. Relative imports
+1. Playwright test imports
+2. Page Objects (relative paths)
+3. Helpers and utilities
+4. Fixtures and test data
 
 Example:
 
 ```typescript
-import { LoginPage } from '@pages/LoginPage';
-import { DashboardPage } from '@pages/DashboardPage';
-import { generateTransaction } from '@support/helpers/dataGenerators';
+import { test, expect } from '@playwright/test';
+import { LoginPage } from '../page-objects/LoginPage';
+import { DashboardPage } from '../page-objects/DashboardPage';
+import { navigateToContacts } from '../../lib/helpers/auth';
 ```
 
 ### TypeScript Guidelines
 
 - **Always use strict typing** - avoid `any` unless absolutely necessary
-- **Explicit return types** for functions (optional for Cypress commands)
+- **Explicit return types** for functions
 - **Interface over type** for object shapes
 - **Const assertions** for test data when appropriate
+- **Use Playwright types**: `Page`, `Locator`, `BrowserContext`, `expect`
 
 Example:
 
 ```typescript
+import { Page, Locator } from '@playwright/test';
+
 interface Transaction {
   amount: number;
   category: string;
   type: 'income' | 'expense';
 }
 
-const createTransaction = (data: Transaction): void => {
-  cy.get('[data-testid="amount"]').type(data.amount.toString());
+const createTransaction = async (page: Page, data: Transaction): Promise<void> => {
+  await page.locator('[data-testid="amount"]').fill(data.amount.toString());
 };
 ```
 
 ### Test Structure
 
-Use the **Arrange-Act-Assert (AAA)** pattern:
+Use the **Arrange-Act-Assert (AAA)** pattern with `async/await`:
 
 ```typescript
-it('should add transaction successfully', () => {
+test('should add transaction successfully', async ({ page }) => {
   // Arrange - Setup test data and preconditions
-  cy.fixture('testData').then((data) => {
-    const transaction = data.transactions.expense;
+  const transaction = { amount: 50, category: 'Groceries', description: '[TEST] Weekly' };
 
-    // Act - Perform the action being tested
-    transactionPage.addTransaction(transaction);
+  // Act - Perform the action being tested
+  await transactionPage.addTransaction(transaction);
 
-    // Assert - Verify expected outcomes
-    transactionPage.shouldShowSuccessMessage();
-    transactionPage.shouldDisplayTransaction(transaction);
-  });
+  // Assert - Verify expected outcomes
+  await transactionPage.shouldShowSuccessMessage();
+  await transactionPage.shouldDisplayTransaction(transaction);
 });
 ```
 
 ### Selectors
 
-- **Prefer `data-testid` attributes** for test stability
-- Use semantic selectors as fallback: `button[type="submit"]`
+- **Prefer role-based locators** for accessibility and stability
+- **Use `data-testid` attributes** as a reliable fallback
+- **Use placeholder/label text** for form inputs
 - Avoid CSS classes and IDs that may change
 
 Example:
 
 ```typescript
-// Good
-cy.get('[data-testid="login-button"]').click();
+// Best - role-based
+page.getByRole('button', { name: 'Log in' });
 
-// Acceptable fallback
-cy.get('button[type="submit"]').contains('Login').click();
+// Good - data-testid
+page.locator('[data-testid="login-button"]');
+
+// Good - placeholder
+page.locator('input[placeholder="Username"]');
+
+// Good - text-based
+page.getByText('Submit');
 
 // Avoid
-cy.get('.btn-primary').click(); // CSS classes can change
-cy.get('#loginBtn').click(); // IDs may not be unique
+page.locator('.btn-primary'); // CSS classes can change
+page.locator('#loginBtn'); // IDs may not be unique
 ```
 
 ### Naming Conventions
@@ -179,35 +194,37 @@ cy.get('#loginBtn').click(); // IDs may not be unique
 Example:
 
 ```typescript
+import { Page } from '@playwright/test';
+
 export class LoginPage {
   private readonly emailInput = '[data-testid="email"]';
 
-  fillEmail(email: string) {
-    cy.get(this.emailInput).type(email);
+  constructor(private readonly page: Page) {}
+
+  async fillEmail(email: string) {
+    await this.page.locator(this.emailInput).fill(email);
   }
 }
 ```
 
 ### Error Handling & Assertions
 
-- **Use Cypress built-in assertions** - they auto-retry
+- **Use Playwright built-in assertions** - they auto-retry
 - **Chain assertions** when verifying multiple conditions
-- **Custom error messages** for complex assertions
+- **Use `test.step()`** for step grouping in reports
 
 Example:
 
 ```typescript
-// Good - Clear assertion with custom message
-cy.get('[data-testid="balance"]')
-  .should('be.visible')
-  .and('contain', '$1,234.56', 'Balance should display correctly');
+// Good - Clear assertions with auto-retry
+await expect(page.locator('[data-testid="balance"]')).toBeVisible();
+await expect(page.locator('[data-testid="balance"]')).toContainText('$1,234.56');
 
-// Avoid - Trying to catch errors with try/catch (doesn't work with Cypress)
-try {
-  cy.get('[data-testid="element"]').click();
-} catch (e) {
-  // This won't work as expected in Cypress
-}
+// Good - Using test.step for grouping
+await test.step('Verify balance is displayed', async () => {
+  await expect(page.locator('[data-testid="balance"]')).toBeVisible();
+  await expect(page.locator('[data-testid="balance"]')).toContainText('$1,234.56');
+});
 ```
 
 ### Formatting Rules (Prettier)
@@ -223,22 +240,26 @@ try {
 
 ## 🏗️ Page Object Model Pattern
 
-Create reusable page objects for each page:
+Create reusable page objects for each page. All methods must be `async` and accept a `Page` instance via the constructor:
 
 ```typescript
+import { Page, expect } from '@playwright/test';
+
 export class TransactionPage {
   // Selectors as private readonly properties
   private readonly addBtn = '[data-testid="add-transaction"]';
 
-  // Actions - return 'this' for method chaining
-  clickAdd() {
-    cy.get(this.addBtn).click();
+  constructor(private readonly page: Page) {}
+
+  // Actions - async methods
+  async clickAdd() {
+    await this.page.locator(this.addBtn).click();
     return this;
   }
 
   // Assertions - prefix with 'should'
-  shouldShowTransaction(amount: string) {
-    cy.contains(amount).should('be.visible');
+  async shouldShowTransaction(amount: string) {
+    await expect(this.page.getByText(amount)).toBeVisible();
     return this;
   }
 }
@@ -251,60 +272,85 @@ export class TransactionPage {
 ### Test Suite Structure
 
 ```typescript
-describe('FR-XXX: Feature Name', { tags: ['@priority', '@category'] }, () => {
-  // Setup
-  beforeEach(() => {
+import { test, expect } from '@playwright/test';
+
+test.describe('FR-XXX: Feature Name', () => {
+  test.beforeEach(async ({ page }) => {
     // Common setup for all tests
   });
 
-  context('Happy Path', () => {
-    it('should perform main functionality', () => {});
+  test.describe('Happy Path', () => {
+    test('should perform main functionality', async ({ page }) => {});
   });
 
-  context('Edge Cases', () => {
-    it('should handle edge case 1', () => {});
+  test.describe('Edge Cases', () => {
+    test('should handle edge case 1', async ({ page }) => {});
   });
 
-  context('Error Handling', () => {
-    it('should show error for invalid input', () => {});
+  test.describe('Error Handling', () => {
+    test('should show error for invalid input', async ({ page }) => {});
   });
 
-  context('Regression: Related Features', () => {
-    it('should not break feature X', () => {});
+  test.describe('Regression: Related Features', () => {
+    test('should not break feature X', async ({ page }) => {});
   });
 });
 ```
 
 ### Test Tags
 
-Use tags for test organization:
+Use `@tag` annotations in test titles or `test.describe` for filtering:
 
 - `@critical` - Must pass before deployment
 - `@smoke` - Quick validation tests (5-10 min)
 - `@regression` - Full test suite
 - `@{feature}` - Feature-specific (e.g., @authentication, @transactions)
 
+Run tagged tests with: `npx playwright test --grep @smoke`
+
 ---
 
-## 🔧 Custom Commands
+## 🔧 Fixtures & Authentication
 
-Define reusable commands in `cypress/support/commands.ts`:
+### Authentication with `storageState`
+
+Playwright uses `storageState` to cache authentication across tests. The setup is defined in `tests/auth.setup.ts` and referenced in `playwright.config.ts`:
 
 ```typescript
-Cypress.Commands.add('login', (email: string, password: string) => {
-  cy.session([email, password], () => {
-    // Login implementation
-  });
+// tests/auth.setup.ts
+import { test as setup, expect } from '@playwright/test';
+
+setup('authenticate', async ({ page }) => {
+  await page.goto('/login');
+  await page.locator('[data-testid="email"]').fill(process.env.TEST_USER_EMAIL!);
+  await page.locator('[data-testid="password"]').fill(process.env.TEST_USER_PASSWORD!);
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page).toHaveURL(/dashboard/);
+
+  // Save signed-in state
+  await page.context().storageState({ path: '.auth/user.json' });
+});
+```
+
+### Custom Fixtures
+
+Extend the base `test` object with custom fixtures for reusable setup:
+
+```typescript
+import { test as base, Page } from '@playwright/test';
+import { LoginPage } from './page-objects/LoginPage';
+
+type MyFixtures = {
+  loginPage: LoginPage;
+};
+
+export const test = base.extend<MyFixtures>({
+  loginPage: async ({ page }, use) => {
+    await use(new LoginPage(page));
+  },
 });
 
-// TypeScript declaration
-declare global {
-  namespace Cypress {
-    interface Chainable {
-      login(email: string, password: string): Chainable<void>;
-    }
-  }
-}
+export { expect } from '@playwright/test';
 ```
 
 ---
@@ -315,7 +361,7 @@ declare global {
 
 - **NEVER hardcode** email, passwords, or API keys in test files
 - **USE environment variables**: Store credentials in `.env` file (gitignored)
-- **ACCESS via Cypress.env()**: `Cypress.env('TEST_USER_EMAIL')`
+- **ACCESS via `process.env`**: `process.env.TEST_USER_EMAIL`
 - **CREATE .env from template**: Copy `.env.example` to `.env` and fill in values
 - **USE test-specific accounts**: Never use personal or production accounts
 
@@ -323,24 +369,27 @@ declare global {
 
 - **NEVER test on production** - Always use staging/test environment
 - **PREFIX test data**: Use `[TEST]` in descriptions to identify test data
-- **IMPLEMENT cleanup**: Delete test data after each test (afterEach hook)
-- **USE API mocking**: When possible, mock responses to avoid database writes
+- **IMPLEMENT cleanup**: Delete test data after each test
+- **USE API mocking**: When possible, use `page.route()` to mock responses
 - **VERIFY environment**: Check baseUrl before running destructive tests
 
 ### Example Secure Pattern
 
 ```typescript
 // ✅ GOOD
-describe('Login Test', () => {
-  it('should login securely', () => {
-    const email = Cypress.env('TEST_USER_EMAIL');
-    const password = Cypress.env('TEST_USER_PASSWORD');
-    cy.login(email, password);
+test.describe('Login Test', () => {
+  test('should login securely', async ({ page }) => {
+    const email = process.env.TEST_USER_EMAIL!;
+    const password = process.env.TEST_USER_PASSWORD!;
+    await page.goto('/login');
+    await page.locator('[data-testid="email"]').fill(email);
+    await page.locator('[data-testid="password"]').fill(password);
+    await page.getByRole('button', { name: 'Log in' }).click();
   });
 });
 
 // ❌ BAD - Never do this!
-// cy.login('myemail@test.com', 'mypassword123');
+// await page.locator('[data-testid="email"]').fill('myemail@test.com');
 ```
 
 **See SECURITY.md for comprehensive security guidelines**
@@ -352,21 +401,23 @@ describe('Login Test', () => {
 1. **Keep tests independent** - Each test should run in isolation
 2. **Use fixtures** for test data - Avoid hardcoding values
 3. **Implement Page Objects** - Keep tests DRY and maintainable
-4. **Tag appropriately** - Enable filtered test runs
+4. **Tag appropriately** - Enable filtered test runs with `--grep`
 5. **Write descriptive test names** - Make failures easy to diagnose
-6. **Use cy.session()** for authentication - Faster test execution
-7. **Avoid cy.wait(ms)** - Use proper assertions instead
-8. **Take screenshots on failure** - Already configured in e2e.ts
-9. **Never commit credentials** - Use .env files and Cypress.env()
-10. **Always test on staging** - Never run tests against production
+6. **Use `storageState`** for authentication - Faster test execution
+7. **Avoid `page.waitForTimeout(ms)`** - Use proper assertions instead
+8. **Use `test.step()`** for step grouping in reports
+9. **Use Playwright Trace Viewer** for debugging failed tests
+10. **Take screenshots on failure** - Already configured in `playwright.config.ts`
+11. **Never commit credentials** - Use `.env` files and `process.env`
+12. **Always test on staging** - Never run tests against production
 
 ---
 
-## 🎯 Testing 60 Functional Requirements
+## 🎯 Testing Functional Requirements
 
 Map each FR to a test file:
 
-- Create one test file per FR: `FR-{ID}-{description}.cy.ts`
+- Create one test file per FR: `FR-{ID}-{description}.spec.ts`
 - Group related FRs in feature folders
 - Include regression tests for interdependent features
 - Maintain traceability matrix (spreadsheet/doc) for coverage tracking
@@ -375,6 +426,6 @@ Map each FR to a test file:
 
 ## 📚 Resources
 
-- Cypress Docs: https://docs.cypress.io
+- Playwright Docs: https://playwright.dev
 - TypeScript Guide: https://www.typescriptlang.org/docs/
-- This project's structure follows Cypress best practices for enterprise E2E testing
+- This project's structure follows Playwright best practices for enterprise E2E testing
