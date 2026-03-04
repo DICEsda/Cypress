@@ -39,3 +39,13 @@ export async function navigateToDashboard(page: Page): Promise<void> {
   await page.goto('/app/dashboard');
   await expect(page).toHaveURL(/\/app\/dashboard/);
 }
+
+/**
+ * Navigate to a specific customer's Details page
+ */
+export async function navigateToCustomerDetails(page: Page, customerId: string): Promise<void> {
+  await page.goto(`/app/customer-management/contacts/id/${customerId}/details`);
+  await expect(page).toHaveURL(
+    new RegExp(`/customer-management/contacts/id/${customerId}/details`)
+  );
+}

@@ -1,0 +1,1346 @@
+' ============================================================================
+' QA Agent MCP Server — All PlantUML Diagrams
+' ============================================================================
+' This file contains all 19 diagrams referenced across the PoC plan documents.
+'
+' Rendering:
+'   VS Code:  PlantUML extension (jebbs.plantuml) — renders inline
+'   CLI:      java -jar plantuml.jar 05-diagrams.puml
+'   Online:   Copy individual @startuml/@enduml blocks into plantuml.com
+'   npm:      npx plantuml (requires Java runtime)
+'
+' Diagram Index:
+'   01-architecture.md:
+'     Diagram 1:  component-architecture
+'     Diagram 2:  agent-layer-detail
+'     Diagram 3:  tech-stack
+'
+'   02-agent-specifications.md:
+'     Diagram 4:  orchestrator-workflows
+'     Diagram 5:  inspector-auth-recovery
+'     Diagram 6:  executor-failure-classification
+'     Diagram 7:  parallel-opportunity
+'
+'   03-sequence-diagrams.md:
+'     Diagram 8:  workflow-1-full-pipeline
+'     Diagram 9:  workflow-2-execute-report
+'     Diagram 10: workflow-3-inspect
+'     Diagram 11: workflow-4-fix-failures
+'     Diagram 12: workflow-5-coverage-audit
+'     Diagram 13: error-jira-unreachable
+'     Diagram 14: error-auth-expired
+'     Diagram 15: error-typescript-validation
+'
+'   04-technology-reference.md:
+'     Diagram 16: tech-stack-detail
+'     Diagram 17: file-responsibilities
+'     Diagram 18: deployment
+'     Diagram 19: installation-flow
+' ============================================================================
+
+
+' ============================================================================
+' Diagram 1: component-architecture
+' Referenced in: 01-architecture.md § Architecture Diagrams
+' ============================================================================
+@startuml component-architecture
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam componentBackgroundColor #16213e
+skinparam componentBorderColor #0f3460
+skinparam packageBackgroundColor #1a1a2e
+skinparam packageBorderColor #533483
+skinparam noteBorderColor #e94560
+skinparam noteBackgroundColor #1a1a2e
+skinparam arrowColor #e94560
+skinparam titleFontSize 20
+skinparam titleFontColor #e94560
+
+title QA Agent MCP Server — Component Architecture
+
+package "Conversation Layer" as CL #1a1a2e {
+  [Claude Code\nMain Session] as CC
+  [qa-orchestrator\nskill] as ORC_SKILL
+  CC -right-> ORC_SKILL : loads
+}
+
+package "Agent Layer" as AL #1a1a2e {
+  [Analysis Agent\n(qa-analysis skill)] as AA
+  [Inspector Agent\n(qa-inspector skill)] as IA
+  [Generator Agent\n(qa-generator skill)] as GA
+  [Executor Agent\n(qa-executor skill)] as EA
+  [Reporter Agent\n(qa-reporter skill)] as RA
+}
+
+package "Tool Layer — MCP Server" as TL #16213e {
+  package "Generation Tools" {
+    [fetch_jira_ticket] as FJT
+    [inspect_page] as IP
+    [list_page_objects] as LPO
+    [read_conventions] as RC
+    [write_test_file] as WTF
+    [validate_typescript] as VTS
+  }
+  package "Execution Tools" {
+    [run_tests] as RT
+    [get_test_results] as GTR
+    [get_failure_details] as GFD
+    [get_coverage_map] as GCM
+  }
+  package "Reporting Tools" {
+    [generate_audit_html] as GAH
+    [publish_report] as PR
+  }
+  package "Auth Tools" {
+    [refresh_auth] as RA_T
+  }
+}
+
+package "Infrastructure" as IL #1a1a2e {
+  database "Jira Cloud\nREST API v3" as JIRA
+  cloud "WasteHero\nStaging" as WH
+  cloud "GitHub Pages" as GHP
+  component "Playwright\nRuntime" as PW
+  component "TypeScript\nCompiler" as TSC
+}
+
+' Orchestrator dispatches agents
+CC -down-> AA : Task tool\n(dispatch)
+CC -down-> IA : Task tool\n(dispatch)
+CC -down-> GA : Task tool\n(dispatch)
+CC -down-> EA : Task tool\n(dispatch)
+CC -down-> RA : Task tool\n(dispatch)
+
+' Agents call MCP tools
+AA -down-> FJT
+AA -down-> RC
+IA -down-> IP
+IA -down-> LPO
+GA -down-> WTF
+GA -down-> VTS
+GA -down-> RC
+EA -down-> RT
+EA -down-> GTR
+EA -down-> GFD
+EA -down-> GCM
+RA -down-> GAH
+RA -down-> PR
+
+' Tools use infrastructure
+FJT -down-> JIRA
+IP -down-> PW
+IP -down-> WH
+RT -down-> PW
+VTS -down-> TSC
+PR -down-> GHP
+RA_T -down-> PW
+
+@enduml
+
+
+' ============================================================================
+' Diagram 2: agent-layer-detail
+' Referenced in: 01-architecture.md § Architecture Diagrams
+' ============================================================================
+@startuml agent-layer-detail
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam rectangleBackgroundColor #16213e
+skinparam rectangleBorderColor #0f3460
+skinparam arrowColor #e94560
+skinparam titleFontSize 18
+skinparam titleFontColor #e94560
+
+title Agent Layer — Hub-and-Spoke Architecture
+
+rectangle "**Orchestrator Agent**\n(qa-orchestrator skill)\n\nLoaded in main Claude Code session\nOwns workflow definitions\nDispatches agents sequentially\nCollects and passes results between agents\nPresents final output to user" as ORCH #0f3460
+
+rectangle "**Analysis Agent**\n(qa-analysis skill)\n\n**Domain:** Requirements\n**Tools:** fetch_jira_ticket,\nread_conventions\n**Input:** Jira ticket ID\n**Output:** Parsed ACs,\nconventions summary,\nsuggested test structure" as AA #16213e
+
+rectangle "**Inspector Agent**\n(qa-inspector skill)\n\n**Domain:** Live Application\n**Tools:** inspect_page,\nlist_page_objects, refresh_auth\n**Input:** Page URL/path\n**Output:** Interactive elements,\nselectors, existing POMs,\npage structure map" as IA #16213e
+
+rectangle "**Generator Agent**\n(qa-generator skill)\n\n**Domain:** Test Code\n**Tools:** write_test_file,\nvalidate_typescript,\nread_conventions\n**Input:** ACs + page structure +\nPOMs + conventions\n**Output:** .spec.ts files,\nvalidation results,\ncoverage map" as GA #16213e
+
+rectangle "**Executor Agent**\n(qa-executor skill)\n\n**Domain:** Test Execution\n**Tools:** run_tests,\nget_test_results,\nget_failure_details,\nget_coverage_map\n**Input:** Test files/targets\n**Output:** Pass/fail summary,\nfailure classifications,\ncoverage status" as EA #16213e
+
+rectangle "**Reporter Agent**\n(qa-reporter skill)\n\n**Domain:** Reporting\n**Tools:** generate_audit_html,\npublish_report\n**Input:** Test results +\ncoverage map + ACs\n**Output:** HTML audit report,\npublished URL" as RA #16213e
+
+ORCH -down-> AA : 1. Analyze\nrequirements
+ORCH -down-> IA : 2. Inspect\nlive app
+ORCH -down-> GA : 3. Generate\ntests
+ORCH -down-> EA : 4. Execute\ntests
+ORCH -down-> RA : 5. Generate\nreport
+
+note right of ORCH
+  **Workflow: Full Test Generation Pipeline**
+  Sequential dispatch. Each agent's
+  output becomes the next agent's input.
+  Orchestrator manages the data flow.
+end note
+
+@enduml
+
+
+' ============================================================================
+' Diagram 3: tech-stack
+' Referenced in: 01-architecture.md § Technology Stack
+' ============================================================================
+@startuml tech-stack
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam packageBackgroundColor #16213e
+skinparam packageBorderColor #0f3460
+skinparam componentBackgroundColor #0a1628
+skinparam componentBorderColor #533483
+skinparam cloudFontColor #1a1a2e
+skinparam arrowColor #e94560
+skinparam titleFontSize 18
+skinparam titleFontColor #e94560
+
+title Technology Stack — Dependency Graph
+
+package "MCP Server (qa-agent-mcp)" {
+  [server.ts\nEntry Point] as ENTRY
+
+  package "Core Dependencies" {
+    [@modelcontextprotocol/sdk] as MCP_SDK
+    [zod v4] as ZOD
+    [dotenv] as DOTENV
+  }
+
+  package "Tool Implementations" {
+    [Jira Client\n(fetch, REST API v3)] as JIRA_CLIENT
+    [Playwright Inspector\n(@playwright/test)] as PW_INSPECT
+    [File System Tools\n(node:fs, node:path)] as FS_TOOLS
+    [Process Tools\n(node:child_process)] as PROC_TOOLS
+    [HTML Renderer\n(template literals)] as HTML_RENDER
+  }
+}
+
+package "Claude Code Ecosystem" {
+  [Skills Directory\n(.config/opencode/skills/)] as SKILLS_DIR
+  [opencode.json\n(MCP registration)] as OC_CONFIG
+  [Task Tool\n(sub-agent dispatch)] as TASK_TOOL
+}
+
+package "External Services" {
+  cloud "Jira Cloud" as JIRA_EXT
+  cloud "WasteHero Staging" as WH_EXT
+  cloud "GitHub Pages" as GHP_EXT
+}
+
+package "Existing Project Assets (Reused)" {
+  [error-classifier.ts] as ERR_CLASS
+  [test-reporter.ts] as TEST_REP
+  [test-results.ts types] as TYPES
+  [Page Objects] as POMS
+  [AGENTS.md conventions] as AGENTS
+}
+
+ENTRY --> MCP_SDK : creates server
+ENTRY --> ZOD : schema validation
+ENTRY --> DOTENV : loads .env
+
+JIRA_CLIENT --> JIRA_EXT : REST API calls
+PW_INSPECT --> WH_EXT : headless navigation
+HTML_RENDER --> GHP_EXT : publish reports
+PROC_TOOLS --> PW_INSPECT : spawns Playwright
+
+OC_CONFIG --> ENTRY : registers server\n(stdio transport)
+TASK_TOOL --> SKILLS_DIR : loads agent skills
+
+ENTRY ..> ERR_CLASS : reuses
+ENTRY ..> TEST_REP : reuses
+ENTRY ..> TYPES : reuses
+PW_INSPECT ..> POMS : reads
+ENTRY ..> AGENTS : reads
+
+@enduml
+
+
+' ============================================================================
+' Diagram 4: orchestrator-workflows
+' Referenced in: 02-agent-specifications.md § Orchestrator Agent
+' ============================================================================
+@startuml orchestrator-workflows
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam activityBackgroundColor #16213e
+skinparam activityBorderColor #0f3460
+skinparam arrowColor #e94560
+skinparam titleFontSize 16
+skinparam titleFontColor #e94560
+
+title Orchestrator — Workflow Selection
+
+start
+:User sends QA request;
+
+if (Intent?) then (generate tests)
+  :Workflow 1: Full Pipeline;
+  :Analysis → Inspector → Generator → Executor → Reporter;
+elseif (Intent?) then (run tests)
+  :Workflow 2: Execute & Report;
+  :Executor → Reporter;
+elseif (Intent?) then (inspect page)
+  :Workflow 3: Inspect Only;
+  :Inspector;
+elseif (Intent?) then (debug failures)
+  :Workflow 4: Fix Failing;
+  :Executor → Analysis;
+elseif (Intent?) then (audit coverage)
+  :Workflow 5: Coverage Audit;
+  :Analysis → Executor → Reporter;
+else (unknown)
+  :Ask user for clarification;
+endif
+
+stop
+
+@enduml
+
+
+' ============================================================================
+' Diagram 5: inspector-auth-recovery
+' Referenced in: 02-agent-specifications.md § Inspector Agent
+' ============================================================================
+@startuml inspector-auth-recovery
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam activityBackgroundColor #16213e
+skinparam activityBorderColor #0f3460
+skinparam arrowColor #e94560
+skinparam titleFontSize 14
+skinparam titleFontColor #e94560
+
+title Inspector Agent — Auth Recovery
+
+start
+:Call inspect_page(path);
+
+if (Response?) then (AUTH_EXPIRED)
+  :Call refresh_auth();
+  if (Refresh result?) then (success)
+    :Retry inspect_page(path);
+    :Return page data;
+  else (failed)
+    :Return error:\n"Authentication failed.\nCheck credentials in .env";
+  endif
+else (success)
+  :Return page data;
+endif
+
+stop
+
+@enduml
+
+
+' ============================================================================
+' Diagram 6: executor-failure-classification
+' Referenced in: 02-agent-specifications.md § Executor Agent
+' ============================================================================
+@startuml executor-failure-classification
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam activityBackgroundColor #16213e
+skinparam activityBorderColor #0f3460
+skinparam arrowColor #e94560
+skinparam titleFontSize 14
+skinparam titleFontColor #e94560
+
+title Executor Agent — Failure Classification
+
+start
+:run_tests(target);
+:get_test_results();
+
+if (Any failures?) then (yes)
+  :for each failed test;
+  repeat
+    :get_failure_details(testName);
+    if (Server 5xx in network log?) then (yes)
+      :Classification: BACKEND;
+      :Evidence: HTTP status + endpoint;
+    elseif (Assertion error on DOM?) then (yes)
+      :Classification: FRONTEND;
+      :Evidence: Expected vs actual;
+    else (unclear)
+      :Classification: INCONCLUSIVE;
+      :Evidence: All captured data;
+    endif
+  repeat while (more failures?) is (yes)
+  -> no;
+else (no failures)
+  :All tests passed;
+endif
+
+:Compile results summary;
+stop
+
+@enduml
+
+
+' ============================================================================
+' Diagram 7: parallel-opportunity
+' Referenced in: 02-agent-specifications.md § Agent Interaction Matrix
+' ============================================================================
+@startuml parallel-opportunity
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam sequenceBackgroundColor #1a1a2e
+skinparam sequenceLifeLineBorderColor #533483
+skinparam sequenceArrowColor #e94560
+skinparam sequenceParticipantBackgroundColor #16213e
+skinparam sequenceParticipantBorderColor #0f3460
+skinparam titleFontSize 14
+skinparam titleFontColor #e94560
+
+title Parallel Dispatch Opportunity
+
+participant "Orchestrator" as O
+participant "Analysis" as A
+participant "Inspector" as I
+participant "Generator" as G
+
+O -> A : dispatch (async)
+O -> I : dispatch (async)
+note over A, I : Run in parallel\nif page path is known
+
+A --> O : ACs + conventions
+I --> O : page data + POMs
+
+O -> G : dispatch with\ncombined context
+
+@enduml
+
+
+' ============================================================================
+' Diagram 8: workflow-1-full-pipeline
+' Referenced in: 03-sequence-diagrams.md § Workflow 1
+' ============================================================================
+@startuml workflow-1-full-pipeline
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam sequenceBackgroundColor #1a1a2e
+skinparam sequenceLifeLineBorderColor #533483
+skinparam sequenceArrowColor #e94560
+skinparam sequenceParticipantBackgroundColor #16213e
+skinparam sequenceParticipantBorderColor #0f3460
+skinparam sequenceGroupBackgroundColor #0a1628
+skinparam sequenceGroupBorderColor #533483
+skinparam noteBorderColor #e94560
+skinparam noteBackgroundColor #0a1628
+skinparam sequenceDividerBackgroundColor #0f3460
+skinparam sequenceDividerBorderColor #533483
+skinparam titleFontSize 18
+skinparam titleFontColor #e94560
+
+title Workflow 1: Full Test Generation Pipeline
+
+actor "User" as U
+participant "Claude Code\n(Orchestrator)" as ORC #0f3460
+participant "Analysis\nAgent" as AA #16213e
+participant "Inspector\nAgent" as IA #16213e
+participant "Generator\nAgent" as GA #16213e
+participant "Executor\nAgent" as EA #16213e
+participant "Reporter\nAgent" as RA #16213e
+participant "MCP\nServer" as MCP #533483
+database "Jira\nCloud" as JIRA
+entity "WasteHero\nStaging" as WH
+entity "Filesystem" as FS
+
+== User Request ==
+
+U -> ORC : "Generate tests for PD-043"
+activate ORC
+
+ORC -> ORC : Detect intent: test generation
+ORC -> ORC : Select workflow: Full Pipeline
+
+note over ORC
+  **Workflow Plan**
+  1. Analysis Agent -> parse ticket
+  2. Inspector Agent -> capture page
+  3. Generator Agent -> write tests
+  4. Executor Agent -> run tests
+  5. Reporter Agent -> generate report
+end note
+
+ORC -> U : "Starting Full Test Generation Pipeline\nfor PD-043. I'll dispatch 5 agents\nin sequence."
+
+== Phase 1: Requirements Analysis ==
+
+ORC -> AA : **dispatch** Task tool\nContext: { ticketId: "PD-043" }
+activate AA
+
+AA -> MCP : fetch_jira_ticket("PD-043")
+activate MCP
+MCP -> JIRA : GET /rest/api/3/issue/PD-043
+JIRA --> MCP : ticket JSON
+MCP --> AA : { summary, acceptanceCriteria[8] }
+deactivate MCP
+
+AA -> MCP : read_conventions()
+activate MCP
+MCP -> FS : read AGENTS.md + playwright.config.ts
+FS --> MCP : file contents
+MCP --> AA : { conventions summary }
+deactivate MCP
+
+AA -> AA : Parse ACs, suggest test structure
+AA --> ORC : **return** {\n  ticket, acceptanceCriteria[8],\n  suggestedStructure,\n  conventions\n}
+deactivate AA
+
+ORC -> U : "Analysis complete: 8 acceptance\ncriteria found for PD-043"
+
+== Phase 2: Page Inspection ==
+
+ORC -> IA : **dispatch** Task tool\nContext: { pagePath: "/customers/categories",\nacceptanceCriteria: [...] }
+activate IA
+
+IA -> MCP : inspect_page("/customers/categories")
+activate MCP
+MCP -> WH : Navigate (headless Playwright)
+WH --> MCP : DOM loaded
+MCP -> MCP : Extract interactive elements
+MCP --> IA : { elements[23], forms[1], tables[1] }
+deactivate MCP
+
+IA -> MCP : list_page_objects()
+activate MCP
+MCP -> FS : Parse tests/page-objects/*.ts
+FS --> MCP : POM class definitions
+MCP --> IA : { pageObjects[4] with methods }
+deactivate MCP
+
+IA -> IA : Map selectors to elements,\ncheck POM coverage
+IA --> ORC : **return** {\n  page, elements[23],\n  existingPageObjects[2],\n  selectorMap\n}
+deactivate IA
+
+ORC -> U : "Inspection complete: 23 interactive\nelements, 2 existing page objects"
+
+== Phase 3: Test Generation ==
+
+ORC -> GA : **dispatch** Task tool\nContext: {\n  acceptanceCriteria: [...],\n  pageStructure: {...},\n  pageObjects: [...],\n  conventions: {...},\n  suggestedStructure: {...}\n}
+activate GA
+
+loop for each AC group (8 files)
+  GA -> GA : Generate .spec.ts content
+  GA -> MCP : write_test_file(path, content)
+  activate MCP
+  MCP -> FS : Write file
+  FS --> MCP : { success: true }
+  MCP --> GA : { success, filePath }
+  deactivate MCP
+
+  GA -> MCP : validate_typescript(filePath)
+  activate MCP
+  MCP -> MCP : Run tsc --noEmit
+  MCP --> GA : { valid: true } or { errors[] }
+  deactivate MCP
+
+  opt Validation failed
+    GA -> GA : Fix TypeScript errors
+    GA -> MCP : write_test_file(path, fixedContent)
+    GA -> MCP : validate_typescript(filePath)
+  end
+end
+
+GA -> GA : Build coverage map
+GA --> ORC : **return** {\n  generatedFiles[8],\n  coverageMap,\n  gaps: 0\n}
+deactivate GA
+
+ORC -> U : "Generation complete: 8 test files\ncreated, all TypeScript valid,\n0 coverage gaps"
+
+== Phase 4: Test Execution ==
+
+ORC -> EA : **dispatch** Task tool\nContext: {\n  testFiles: [...],\n  ticketId: "PD-043"\n}
+activate EA
+
+EA -> MCP : run_tests("tests/PD-043/")
+activate MCP
+MCP -> MCP : npx playwright test tests/PD-043/
+MCP --> EA : { passed: 7, failed: 1, duration: "3m 45s" }
+deactivate MCP
+
+EA -> MCP : get_test_results()
+activate MCP
+MCP --> EA : { tests[8] with status }
+deactivate MCP
+
+loop for each failed test
+  EA -> MCP : get_failure_details("PD-043-002")
+  activate MCP
+  MCP -> MCP : Classify error\n(BACKEND/FRONTEND/INCONCLUSIVE)
+  MCP --> EA : { error, classification, screenshot, trace }
+  deactivate MCP
+end
+
+EA -> MCP : get_coverage_map("PD-043")
+activate MCP
+MCP --> EA : { criteria with test results }
+deactivate MCP
+
+EA --> ORC : **return** {\n  summary: { passed: 7, failed: 1 },\n  failures: [{...}],\n  coverageMap: [{...}]\n}
+deactivate EA
+
+ORC -> U : "Execution complete: 7 passed, 1 failed\nFailure: PD-043-002 (FRONTEND)\nFilter state not persisted to URL"
+
+== Phase 5: Report Generation ==
+
+ORC -> RA : **dispatch** Task tool\nContext: {\n  testResults: {...},\n  acceptanceCriteria: [...],\n  coverageMap: [...],\n  ticketId: "PD-043"\n}
+activate RA
+
+RA -> MCP : generate_audit_html()
+activate MCP
+MCP -> MCP : Render HTML from template
+MCP -> FS : Write audit-reports/PD-043/index.html
+FS --> MCP : { success }
+MCP --> RA : { filePath, summary }
+deactivate MCP
+
+RA --> ORC : **return** {\n  reportPath,\n  summary: { coverage: 87.5%, passRate: 87.5% },\n  published: false\n}
+deactivate RA
+
+ORC -> U : "Report generated!\n\nCoverage: 87.5% | Pass Rate: 87.5%\nGaps: 1\n\nWould you like me to publish\nto GitHub Pages?"
+
+U -> ORC : "Yes, publish it"
+ORC -> RA : **dispatch** publish_report
+activate RA
+RA -> MCP : publish_report()
+MCP --> RA : { url: "https://..." }
+RA --> ORC : { url }
+deactivate RA
+
+ORC -> U : "Published!\nhttps://yourorg.github.io/qa-reports/PD-043"
+deactivate ORC
+
+@enduml
+
+
+' ============================================================================
+' Diagram 9: workflow-2-execute-report
+' Referenced in: 03-sequence-diagrams.md § Workflow 2
+' ============================================================================
+@startuml workflow-2-execute-report
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam sequenceBackgroundColor #1a1a2e
+skinparam sequenceLifeLineBorderColor #533483
+skinparam sequenceArrowColor #e94560
+skinparam sequenceParticipantBackgroundColor #16213e
+skinparam sequenceParticipantBorderColor #0f3460
+skinparam sequenceGroupBackgroundColor #0a1628
+skinparam sequenceGroupBorderColor #533483
+skinparam noteBorderColor #e94560
+skinparam noteBackgroundColor #0a1628
+skinparam titleFontSize 18
+skinparam titleFontColor #e94560
+
+title Workflow 2: Execute and Report
+
+actor "User" as U
+participant "Claude Code\n(Orchestrator)" as ORC #0f3460
+participant "Executor\nAgent" as EA #16213e
+participant "Reporter\nAgent" as RA #16213e
+participant "MCP\nServer" as MCP #533483
+
+U -> ORC : "Run tests for FR-020\nand give me a report"
+activate ORC
+
+ORC -> ORC : Detect intent: execute + report
+ORC -> ORC : Select workflow: Execute & Report
+
+ORC -> U : "Running FR-020 tests and\npreparing a report."
+
+== Execution Phase ==
+
+ORC -> EA : **dispatch** Task tool\nContext: { testFiles: ["tests/FR-020/"],\nticketId: "FR-020" }
+activate EA
+
+EA -> MCP : run_tests("tests/FR-020/")
+activate MCP
+MCP --> EA : { passed: 21, failed: 2, skipped: 0 }
+deactivate MCP
+
+EA -> MCP : get_test_results(limit: 23)
+activate MCP
+MCP --> EA : { tests[23] with statuses }
+deactivate MCP
+
+EA -> MCP : get_failure_details("FR-020-005")
+activate MCP
+MCP --> EA : { classification: "BACKEND",\nevidence: "500 on /api/customers" }
+deactivate MCP
+
+EA -> MCP : get_failure_details("FR-020-019")
+activate MCP
+MCP --> EA : { classification: "FRONTEND",\nevidence: "Timeout waiting for selector" }
+deactivate MCP
+
+EA --> ORC : **return** { summary, failures[2] }
+deactivate EA
+
+ORC -> U : "21 passed, 2 failed.\nFR-020-005: BACKEND (500 error)\nFR-020-019: FRONTEND (timeout)"
+
+== Report Phase ==
+
+ORC -> RA : **dispatch** Task tool\nContext: { testResults, ticketId: "FR-020" }
+activate RA
+
+RA -> MCP : generate_audit_html()
+activate MCP
+MCP --> RA : { filePath, summary }
+deactivate MCP
+
+RA --> ORC : **return** {\n  summary: { passRate: 91.3% },\n  reportPath\n}
+deactivate RA
+
+ORC -> U : "Report generated!\n\nPass Rate: 91.3% | Failures: 2\n\nPublish to GitHub Pages?"
+deactivate ORC
+
+@enduml
+
+
+' ============================================================================
+' Diagram 10: workflow-3-inspect
+' Referenced in: 03-sequence-diagrams.md § Workflow 3
+' ============================================================================
+@startuml workflow-3-inspect
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam sequenceBackgroundColor #1a1a2e
+skinparam sequenceLifeLineBorderColor #533483
+skinparam sequenceArrowColor #e94560
+skinparam sequenceParticipantBackgroundColor #16213e
+skinparam sequenceParticipantBorderColor #0f3460
+skinparam noteBorderColor #e94560
+skinparam noteBackgroundColor #0a1628
+skinparam titleFontSize 18
+skinparam titleFontColor #e94560
+
+title Workflow 3: Inspect and Analyze
+
+actor "User" as U
+participant "Claude Code\n(Orchestrator)" as ORC #0f3460
+participant "Inspector\nAgent" as IA #16213e
+participant "MCP\nServer" as MCP #533483
+entity "WasteHero\nStaging" as WH
+
+U -> ORC : "What's on the customers page?\nWhat can we test?"
+activate ORC
+
+ORC -> ORC : Detect intent: page inspection
+ORC -> ORC : Select workflow: Inspect Only
+
+ORC -> IA : **dispatch** Task tool\nContext: { pagePath: "/customers" }
+activate IA
+
+IA -> MCP : inspect_page("/customers", detail: "full")
+activate MCP
+MCP -> WH : Navigate headless
+WH --> MCP : DOM loaded
+MCP --> IA : { elements[45], forms[2], tables[1] }
+deactivate MCP
+
+IA -> MCP : list_page_objects(filter: "Customer")
+activate MCP
+MCP --> IA : { pageObjects[2] }
+deactivate MCP
+
+IA -> IA : Analyze page structure,\nidentify testable areas,\nnote uncovered elements
+
+IA --> ORC : **return** {\n  page summary,\n  testable areas[12],\n  existingCoverage: "partial",\n  suggestions: [\n    "Search form has no tests",\n    "Pagination not covered",\n    "Export button untested"\n  ]\n}
+deactivate IA
+
+ORC -> U : "**Customers Page Analysis**\n\n45 interactive elements\n2 forms (search, filter)\n1 data table (25 rows)\n\n**Existing POMs:** ContactsPage,\nCustomerCategoriesPage\n\n**Untested areas:**\n- Search form (no tests)\n- Pagination controls\n- Export functionality\n\nWant me to generate tests\nfor any of these?"
+deactivate ORC
+
+@enduml
+
+
+' ============================================================================
+' Diagram 11: workflow-4-fix-failures
+' Referenced in: 03-sequence-diagrams.md § Workflow 4
+' ============================================================================
+@startuml workflow-4-fix-failures
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam sequenceBackgroundColor #1a1a2e
+skinparam sequenceLifeLineBorderColor #533483
+skinparam sequenceArrowColor #e94560
+skinparam sequenceParticipantBackgroundColor #16213e
+skinparam sequenceParticipantBorderColor #0f3460
+skinparam sequenceGroupBackgroundColor #0a1628
+skinparam sequenceGroupBorderColor #533483
+skinparam noteBorderColor #e94560
+skinparam noteBackgroundColor #0a1628
+skinparam titleFontSize 18
+skinparam titleFontColor #e94560
+
+title Workflow 4: Fix Failing Tests
+
+actor "User" as U
+participant "Claude Code\n(Orchestrator)" as ORC #0f3460
+participant "Executor\nAgent" as EA #16213e
+participant "Inspector\nAgent" as IA #16213e
+participant "Generator\nAgent" as GA #16213e
+participant "MCP\nServer" as MCP #533483
+
+U -> ORC : "Why are FR-020 tests failing?"
+activate ORC
+
+ORC -> ORC : Detect intent: debug failures
+ORC -> ORC : Select workflow: Fix Failing
+
+== Diagnose ==
+
+ORC -> EA : **dispatch** Task tool\nContext: { testFiles: ["tests/FR-020/"],\nticketId: "FR-020" }
+activate EA
+
+EA -> MCP : run_tests("tests/FR-020/")
+MCP --> EA : { passed: 21, failed: 2 }
+
+EA -> MCP : get_failure_details("FR-020-005")
+MCP --> EA : { classification: "BACKEND",\nerror: "500 on /api/customers/search",\nevidence: "Server returned 500\nfor POST /api/customers/search\nwith body {query: '[TEST] alpha'}" }
+
+EA -> MCP : get_failure_details("FR-020-019")
+MCP --> EA : { classification: "FRONTEND",\nerror: "Timeout: locator('[data-testid=results-count]')\nnot found within 30s",\nevidence: "Element was removed in recent\nUI update. No matching element in DOM." }
+
+EA --> ORC : **return** { failures with evidence }
+deactivate EA
+
+ORC -> U : "**2 failures diagnosed:**\n\n1. **FR-020-005** (BACKEND)\n   500 error on search API.\n   Not a test issue — backend bug.\n\n2. **FR-020-019** (FRONTEND)\n   Stale selector: results-count\n   was removed from the UI.\n\nI can fix #2 (stale selector).\n#1 needs a backend fix.\n\nWant me to fix FR-020-019?"
+
+U -> ORC : "Yes, fix it"
+
+== Re-inspect to Find New Selector ==
+
+ORC -> IA : **dispatch** Task tool\nContext: { pagePath: "/customers/search" }
+activate IA
+
+IA -> MCP : inspect_page("/customers/search", detail: "full")
+MCP --> IA : { elements including new results indicator }
+
+IA --> ORC : **return** { new selector found:\n  page.getByText(/\\d+ results/) }
+deactivate IA
+
+== Generate Fix ==
+
+ORC -> GA : **dispatch** Task tool\nContext: {\n  fixTarget: "tests/FR-020/FR-020-019.spec.ts",\n  oldSelector: "[data-testid='results-count']",\n  newSelector: "page.getByText(/\\d+ results/)",\n  pageStructure: {...}\n}
+activate GA
+
+GA -> MCP : write_test_file(path, fixedContent)
+MCP --> GA : { success }
+
+GA -> MCP : validate_typescript(path)
+MCP --> GA : { valid: true }
+
+GA --> ORC : **return** { fixed: true, filePath }
+deactivate GA
+
+== Verify Fix ==
+
+ORC -> EA : **dispatch** re-run FR-020-019
+activate EA
+EA -> MCP : run_tests("tests/FR-020/FR-020-019.spec.ts")
+MCP --> EA : { passed: 1, failed: 0 }
+EA --> ORC : **return** { passed }
+deactivate EA
+
+ORC -> U : "Fixed! FR-020-019 now passes.\n\nUpdated selector from\n[data-testid='results-count']\nto page.getByText(/\\d+ results/)\n\nFR-020-005 still needs a\nbackend fix for the 500 error."
+deactivate ORC
+
+@enduml
+
+
+' ============================================================================
+' Diagram 12: workflow-5-coverage-audit
+' Referenced in: 03-sequence-diagrams.md § Workflow 5
+' ============================================================================
+@startuml workflow-5-coverage-audit
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam sequenceBackgroundColor #1a1a2e
+skinparam sequenceLifeLineBorderColor #533483
+skinparam sequenceArrowColor #e94560
+skinparam sequenceParticipantBackgroundColor #16213e
+skinparam sequenceParticipantBorderColor #0f3460
+skinparam sequenceGroupBackgroundColor #0a1628
+skinparam sequenceGroupBorderColor #533483
+skinparam noteBorderColor #e94560
+skinparam noteBackgroundColor #0a1628
+skinparam titleFontSize 18
+skinparam titleFontColor #e94560
+
+title Workflow 5: Coverage Audit
+
+actor "User" as U
+participant "Claude Code\n(Orchestrator)" as ORC #0f3460
+participant "Analysis\nAgent" as AA #16213e
+participant "Executor\nAgent" as EA #16213e
+participant "Reporter\nAgent" as RA #16213e
+participant "MCP\nServer" as MCP #533483
+database "Jira" as JIRA
+
+U -> ORC : "Generate a coverage report\nfor PD-042"
+activate ORC
+
+ORC -> ORC : Detect intent: coverage audit
+ORC -> ORC : Select workflow: Coverage Audit\n(Analysis -> Executor -> Reporter)
+
+== Phase 1: Fetch Requirements ==
+
+ORC -> AA : **dispatch** Task tool\nContext: { ticketId: "PD-042" }
+activate AA
+
+AA -> MCP : fetch_jira_ticket("PD-042")
+MCP -> JIRA : GET /rest/api/3/issue/PD-042
+JIRA --> MCP : ticket
+MCP --> AA : { summary, acceptanceCriteria[30] }
+
+AA --> ORC : **return** {\n  ticket,\n  acceptanceCriteria[30]\n}
+deactivate AA
+
+ORC -> U : "PD-042 has 30 acceptance criteria.\nRunning existing tests to check coverage..."
+
+== Phase 2: Execute Existing Tests ==
+
+ORC -> EA : **dispatch** Task tool\nContext: { testFiles: ["tests/PD-042/"],\nticketId: "PD-042" }
+activate EA
+
+EA -> MCP : run_tests("tests/PD-042/")
+MCP --> EA : { passed: 24, failed: 2,\nskipped: 1, total: 27 }
+
+EA -> MCP : get_coverage_map("PD-042")
+MCP --> EA : {\n  covered: 25/30,\n  gaps: [\n    "AC-12: Bulk delete categories",\n    "AC-18: Category color picker",\n    "AC-22: Export to CSV",\n    "AC-27: Undo category merge",\n    "AC-30: Category usage stats"\n  ]\n}
+
+EA -> MCP : get_failure_details("PD-042-015")
+MCP --> EA : { classification: "FRONTEND" }
+EA -> MCP : get_failure_details("PD-042-023")
+MCP --> EA : { classification: "BACKEND" }
+
+EA --> ORC : **return** {\n  summary,\n  coverageMap,\n  gaps[5],\n  failures[2]\n}
+deactivate EA
+
+== Phase 3: Generate Report ==
+
+ORC -> RA : **dispatch** Task tool\nContext: {\n  testResults,\n  acceptanceCriteria[30],\n  coverageMap,\n  ticketId: "PD-042"\n}
+activate RA
+
+RA -> MCP : generate_audit_html(\n  includeHistory: true)
+MCP --> RA : {\n  filePath,\n  summary: {\n    coveragePercent: 83.3,\n    passRate: 88.9,\n    gapCount: 5\n  }\n}
+
+RA --> ORC : **return** {\n  report summary,\n  preview metrics\n}
+deactivate RA
+
+ORC -> U : "**PD-042 Coverage Audit**\n\nCoverage: 83.3% (25/30 criteria)\nPass Rate: 88.9% (24/27 tests)\n\n**5 Coverage Gaps:**\n1. Bulk delete categories\n2. Category color picker\n3. Export to CSV\n4. Undo category merge\n5. Category usage stats\n\n**2 Failures:**\n- PD-042-015: FRONTEND\n- PD-042-023: BACKEND\n\nReport ready. Publish to GitHub Pages?"
+deactivate ORC
+
+@enduml
+
+
+' ============================================================================
+' Diagram 13: error-jira-unreachable
+' Referenced in: 03-sequence-diagrams.md § Error Scenarios
+' ============================================================================
+@startuml error-jira-unreachable
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam sequenceBackgroundColor #1a1a2e
+skinparam sequenceLifeLineBorderColor #533483
+skinparam sequenceArrowColor #e94560
+skinparam sequenceParticipantBackgroundColor #16213e
+skinparam sequenceParticipantBorderColor #0f3460
+skinparam noteBorderColor #e94560
+skinparam noteBackgroundColor #0a1628
+skinparam titleFontSize 16
+skinparam titleFontColor #e94560
+
+title Error: Jira Unreachable
+
+actor "User" as U
+participant "Orchestrator" as ORC #0f3460
+participant "Analysis\nAgent" as AA #16213e
+participant "MCP Server" as MCP #533483
+database "Jira" as JIRA
+
+U -> ORC : "Generate tests for PD-043"
+ORC -> AA : dispatch
+activate AA
+
+AA -> MCP : fetch_jira_ticket("PD-043")
+MCP -> JIRA : GET /rest/api/3/issue/PD-043
+JIRA --> MCP : Connection timeout
+
+MCP --> AA : {\n  "error": "JIRA_UNREACHABLE",\n  "message": "Could not connect to Jira",\n  "recoverable": true,\n  "suggestion": "Check JIRA_BASE_URL\nand network connectivity"\n}
+
+AA --> ORC : **error** JIRA_UNREACHABLE
+deactivate AA
+
+ORC -> U : "Could not reach Jira Cloud.\n\nOptions:\n1. Check your network and retry\n2. Provide ACs manually and\n   skip Jira integration\n3. Cancel"
+
+@enduml
+
+
+' ============================================================================
+' Diagram 14: error-auth-expired
+' Referenced in: 03-sequence-diagrams.md § Error Scenarios
+' ============================================================================
+@startuml error-auth-expired
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam sequenceBackgroundColor #1a1a2e
+skinparam sequenceLifeLineBorderColor #533483
+skinparam sequenceArrowColor #e94560
+skinparam sequenceParticipantBackgroundColor #16213e
+skinparam sequenceParticipantBorderColor #0f3460
+skinparam noteBorderColor #e94560
+skinparam noteBackgroundColor #0a1628
+skinparam titleFontSize 16
+skinparam titleFontColor #e94560
+
+title Error: Auth Expired Mid-Workflow
+
+participant "Orchestrator" as ORC #0f3460
+participant "Inspector\nAgent" as IA #16213e
+participant "MCP Server" as MCP #533483
+entity "Staging" as WH
+
+ORC -> IA : dispatch inspect_page
+activate IA
+
+IA -> MCP : inspect_page("/customers")
+MCP -> WH : Navigate
+WH --> MCP : Redirect to /login
+
+MCP --> IA : {\n  "error": "AUTH_EXPIRED",\n  "recoverable": true\n}
+
+IA -> IA : Auth expired — attempt recovery
+
+IA -> MCP : refresh_auth()
+activate MCP
+MCP -> MCP : Re-run auth.setup.ts
+MCP -> WH : Login with credentials
+WH --> MCP : Session refreshed
+MCP --> IA : { success: true }
+deactivate MCP
+
+IA -> MCP : inspect_page("/customers")
+MCP -> WH : Navigate (fresh session)
+WH --> MCP : DOM loaded
+MCP --> IA : { elements[45] }
+
+note over IA
+  Recovered automatically.
+  User never sees the auth error.
+end note
+
+IA --> ORC : **return** page data
+deactivate IA
+
+@enduml
+
+
+' ============================================================================
+' Diagram 15: error-typescript-validation
+' Referenced in: 03-sequence-diagrams.md § Error Scenarios
+' ============================================================================
+@startuml error-typescript-validation
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam sequenceBackgroundColor #1a1a2e
+skinparam sequenceLifeLineBorderColor #533483
+skinparam sequenceArrowColor #e94560
+skinparam sequenceParticipantBackgroundColor #16213e
+skinparam sequenceParticipantBorderColor #0f3460
+skinparam noteBorderColor #e94560
+skinparam noteBackgroundColor #0a1628
+skinparam titleFontSize 16
+skinparam titleFontColor #e94560
+
+title Error: TypeScript Validation Failure (Self-Healing)
+
+participant "Generator\nAgent" as GA #16213e
+participant "MCP Server" as MCP #533483
+entity "Filesystem" as FS
+
+GA -> MCP : write_test_file(\n  "tests/PD-043/PD-043-001.spec.ts",\n  content)
+MCP -> FS : Write file
+MCP --> GA : { success: true }
+
+GA -> MCP : validate_typescript(\n  "tests/PD-043/PD-043-001.spec.ts")
+MCP -> MCP : tsc --noEmit
+MCP --> GA : {\n  "valid": false,\n  "errors": [\n    { "line": 12,\n      "message": "Property 'selectCategory'\n      does not exist on type\n      'CustomerCategoriesPage'" }\n  ]\n}
+
+GA -> GA : **Self-heal attempt 1/3**\nFix: Use correct method name\nfrom POM (filterByCategory)
+
+GA -> MCP : write_test_file(\n  "tests/PD-043/PD-043-001.spec.ts",\n  fixedContent)
+MCP --> GA : { success: true }
+
+GA -> MCP : validate_typescript(\n  "tests/PD-043/PD-043-001.spec.ts")
+MCP --> GA : { "valid": true }
+
+note over GA
+  Fixed on first retry.
+  Max 3 attempts before
+  reporting as error.
+end note
+
+@enduml
+
+
+' ============================================================================
+' Diagram 16: tech-stack-detail
+' Referenced in: 04-technology-reference.md § Technology Stack Detail
+' ============================================================================
+@startuml tech-stack-detail
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam rectangleBackgroundColor #16213e
+skinparam rectangleBorderColor #0f3460
+skinparam packageBackgroundColor #0a1628
+skinparam packageBorderColor #533483
+skinparam arrowColor #e94560
+skinparam titleFontSize 16
+skinparam titleFontColor #e94560
+
+title Technology Stack — Detailed View
+
+package "Runtime" as RT {
+  rectangle "**Node.js 18+**\nJavaScript runtime\nRequired for MCP SDK\nand Playwright" as NODE
+  rectangle "**TypeScript 5.3+**\nStrict mode enabled\nES2020 target\nESNext modules" as TS
+  rectangle "**tsx 4.21+**\nDirect TS execution\nNo compile step needed\nUsed for dev mode" as TSX
+}
+
+package "MCP Framework" as MF {
+  rectangle "**@modelcontextprotocol/sdk**\nMcpServer class\nStdioServerTransport\nTool registration API" as SDK
+  rectangle "**Zod v4**\nInput schema validation\nOutput schema validation\nUsed by MCP SDK internally" as ZOD
+}
+
+package "Testing & Inspection" as TI {
+  rectangle "**@playwright/test 1.58+**\nHeadless browser automation\nDOM inspection\nTest execution engine" as PW
+  rectangle "**Existing test-reporter.ts**\nResult processing\nError classification\nStep merging" as REP
+}
+
+package "External APIs" as EA {
+  rectangle "**Jira Cloud REST API v3**\nTicket fetch\nAC extraction\nLinked issues" as JIRA
+  rectangle "**GitHub Pages**\nStatic hosting\nAudit reports\nZero cost" as GHP
+}
+
+package "Agent System" as AS {
+  rectangle "**Claude Code Skills**\nSKILL.md definitions\nAgent behavior rules\nTool permissions" as SKILLS
+  rectangle "**Claude Code Task Tool**\nSub-agent dispatch\nFresh context per agent\nHub-and-spoke comm" as TASK
+}
+
+NODE -[hidden]right-> TS
+TS -[hidden]right-> TSX
+SDK -[hidden]right-> ZOD
+PW -[hidden]right-> REP
+JIRA -[hidden]right-> GHP
+SKILLS -[hidden]right-> TASK
+
+@enduml
+
+
+' ============================================================================
+' Diagram 17: file-responsibilities
+' Referenced in: 04-technology-reference.md § Package Structure
+' ============================================================================
+@startuml file-responsibilities
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam classBackgroundColor #16213e
+skinparam classBorderColor #0f3460
+skinparam arrowColor #e94560
+skinparam titleFontSize 16
+skinparam titleFontColor #e94560
+skinparam classAttributeIconSize 0
+
+title Package Structure — File Responsibilities
+
+class "server.ts" as SERVER {
+  Entry point
+  --
+  Creates McpServer instance
+  Registers all 13 tools
+  Connects StdioServerTransport
+  Loads .env configuration
+}
+
+package "tools/" as TOOLS {
+  class "fetch-jira-ticket.ts" as FJT {
+    Input: ticketId, refresh?
+    Output: ticket + ACs
+    Calls: jira-client.ts
+  }
+  class "inspect-page.ts" as IP {
+    Input: url/path, detail?
+    Output: elements, forms, tables
+    Calls: playwright-inspector.ts
+  }
+  class "run-tests.ts" as RT {
+    Input: target, project?, headed?
+    Output: pass/fail/skip counts
+    Calls: child_process (npx playwright)
+  }
+  class "write-test-file.ts" as WTF {
+    Input: filePath, content
+    Output: success
+    Calls: sanitizer.ts + fs
+  }
+}
+
+package "utils/" as UTILS {
+  class "jira-client.ts" as JC {
+    Wraps Jira REST API v3
+    Auth via API token
+    Parses AC from description
+  }
+  class "playwright-inspector.ts" as PI {
+    Launches headless browser
+    Extracts interactive elements
+    Detects auth expiry
+  }
+  class "cache.ts" as CACHE {
+    In-memory Map<string, any>
+    TTL per entry
+    Cache hit = near-zero tokens
+  }
+  class "sanitizer.ts" as SAN {
+    Path validation
+    Shell injection prevention
+    Input allowlist patterns
+  }
+}
+
+SERVER --> TOOLS : registers
+TOOLS --> UTILS : uses
+
+@enduml
+
+
+' ============================================================================
+' Diagram 18: deployment
+' Referenced in: 04-technology-reference.md § Deployment Architecture
+' ============================================================================
+@startuml deployment
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam nodeBackgroundColor #16213e
+skinparam nodeBorderColor #0f3460
+skinparam artifactBackgroundColor #0a1628
+skinparam artifactBorderColor #533483
+skinparam databaseBackgroundColor #16213e
+skinparam databaseBorderColor #0f3460
+skinparam cloudBackgroundColor #0a1628
+skinparam cloudBorderColor #533483
+skinparam arrowColor #e94560
+skinparam titleFontSize 16
+skinparam titleFontColor #e94560
+
+title Deployment Architecture
+
+node "Developer Machine" as DEV {
+  artifact "Claude Code" as CC
+  artifact "qa-agent-mcp\nMCP Server" as MCP
+  artifact "Playwright\nBrowsers" as PW
+  artifact ".env\n(credentials)" as ENV
+  artifact "skills/qa-agent/\n(SKILL.md files)" as SKILLS
+  artifact "tests/\n(test files)" as TESTS
+
+  CC --> MCP : stdio
+  MCP --> PW : spawns
+  MCP --> ENV : reads
+  CC --> SKILLS : loads
+  MCP --> TESTS : reads/writes
+}
+
+cloud "Jira Cloud" as JIRA {
+  database "Tickets +\nAcceptance\nCriteria" as TICKETS
+}
+
+cloud "WasteHero\nStaging" as WH {
+  artifact "Web App\n(DOM)" as APP
+}
+
+cloud "GitHub" as GH {
+  artifact "GitHub Pages\n(Audit Reports)" as GHP
+  artifact "Repository\n(Test Code)" as REPO
+}
+
+MCP --> JIRA : HTTPS\n(REST API v3)
+PW --> WH : HTTPS\n(headless browser)
+MCP --> GH : git push\n(reports)
+MCP --> REPO : git commit\n(generated tests)
+
+note bottom of DEV
+  **All execution is local.**
+  No cloud compute needed.
+  No additional infrastructure.
+  Zero cost beyond existing
+  Claude subscription.
+end note
+
+@enduml
+
+
+' ============================================================================
+' Diagram 19: installation-flow
+' Referenced in: 04-technology-reference.md § Deployment Architecture
+' ============================================================================
+@startuml installation-flow
+!theme cerulean-outline
+skinparam backgroundColor #1a1a2e
+skinparam defaultFontColor #e0e0e0
+skinparam activityBackgroundColor #16213e
+skinparam activityBorderColor #0f3460
+skinparam arrowColor #e94560
+skinparam titleFontSize 16
+skinparam titleFontColor #e94560
+
+title Installation Flow (~5 minutes)
+
+start
+:Developer opens Claude Code;
+:Types: "Install the QA agent\nfrom github.com/yourorg/qa-agent-mcp";
+
+:Claude reads README.md;
+:Clone repository into project;
+:npm install in qa-agent-mcp/;
+
+:Copy skills/ to\n~/.config/opencode/skills/qa-agent/;
+
+:Add MCP server entry to\n~/.config/opencode/opencode.json;
+
+:Developer creates .env\nfrom .env.example;
+
+:Verify: "Generate tests for PD-001";
+
+if (Server responds?) then (yes)
+  :Installation complete;
+  stop
+else (no)
+  :Debug: check .env,\nverify Jira credentials,\ncheck Node.js version;
+  stop
+endif
+
+@enduml

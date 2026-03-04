@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Audit Report — PD-462</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      line-height: 1.6;
+      padding: 2rem 1rem;
+    }
+    .container { max-width: 900px; margin: 0 auto; }
+    header {
+      border-bottom: 2px solid #e94560;
+      padding-bottom: 1rem;
+      margin-bottom: 2rem;
+    }
+    header h1 {
+      font-size: 1.8rem;
+      color: #e94560;
+    }
+    header .meta {
+      font-size: 0.85rem;
+      opacity: 0.7;
+      margin-top: 0.25rem;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+    .card {
+      background: #16213e;
+      border-radius: 8px;
+      padding: 1.25rem;
+      text-align: center;
+      border: 1px solid #0f3460;
+    }
+    .card .value {
+      font-size: 2rem;
+      font-weight: 700;
+      color: #e94560;
+    }
+    .card .label {
+      font-size: 0.85rem;
+      opacity: 0.7;
+      margin-top: 0.25rem;
+    }
+    h2 {
+      font-size: 1.3rem;
+      margin-bottom: 0.75rem;
+      color: #e94560;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 2rem;
+      font-size: 0.9rem;
+    }
+    thead th {
+      background: #16213e;
+      text-align: left;
+      padding: 0.6rem 0.75rem;
+      border-bottom: 2px solid #0f3460;
+      font-weight: 600;
+    }
+    tbody td {
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid #0f3460;
+    }
+    tbody tr:hover { background: #16213e88; }
+    .summary-table td:first-child { font-weight: 600; }
+    .pass-text { color: #00e676; }
+    .fail-text { color: #e94560; }
+    footer {
+      text-align: center;
+      font-size: 0.75rem;
+      opacity: 0.5;
+      margin-top: 2rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Audit Report: PD-462</h1>
+      <div class="meta">Generated 2026-03-03T11:10:13.194Z</div>
+    </header>
+
+    <section class="metrics">
+      <div class="card">
+        <div class="value">86%</div>
+        <div class="label">Coverage</div>
+      </div>
+      <div class="card">
+        <div class="value">98%</div>
+        <div class="label">Pass Rate</div>
+      </div>
+      <div class="card">
+        <div class="value">42</div>
+        <div class="label">Total Tests</div>
+      </div>
+      <div class="card">
+        <div class="value">3m 40s</div>
+        <div class="label">Duration</div>
+      </div>
+    </section>
+
+    <h2>Coverage Matrix</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:10%;">AC</th>
+          <th style="width:40%;">Criterion</th>
+          <th style="width:30%;">Test File</th>
+          <th style="width:20%;text-align:center;">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        
+        <tr>
+          <td style="font-weight:600;">AC-1</td>
+          <td>Section 1: Details &gt; Basic Information - Field display, edit, save, cancel, delete (Steps 1.1-1.15)</td>
+          <td style="font-size:0.85em;opacity:0.8;">tests/PD-462/PD-462-basic-information.spec.ts</td>
+          <td style="text-align:center;"><span style="background:#00e67620;color:#00e676;padding:2px 8px;border-radius:4px;font-weight:600;font-size:0.85em;">PASS</span></td>
+        </tr>
+
+        <tr>
+          <td style="font-weight:600;">AC-2</td>
+          <td>Section 1 (Communication): Phone numbers and Email addresses with Billing/Primary options (Steps 1.8-1.10)</td>
+          <td style="font-size:0.85em;opacity:0.8;">tests/PD-462/PD-462-communication.spec.ts</td>
+          <td style="text-align:center;"><span style="background:#00e67620;color:#00e676;padding:2px 8px;border-radius:4px;font-weight:600;font-size:0.85em;">PASS</span></td>
+        </tr>
+
+        <tr>
+          <td style="font-weight:600;">AC-3</td>
+          <td>Section 2: Details &gt; Payment &amp; Tax - Invoicing channels, billing restrictions, references (Steps 2.1-2.18)</td>
+          <td style="font-size:0.85em;opacity:0.8;">tests/PD-462/PD-462-payment-tax.spec.ts</td>
+          <td style="text-align:center;"><span style="background:#00e67620;color:#00e676;padding:2px 8px;border-radius:4px;font-weight:600;font-size:0.85em;">PASS</span></td>
+        </tr>
+
+        <tr>
+          <td style="font-weight:600;">AC-4</td>
+          <td>Section 3: Details &gt; Address - Address types, primary badge, full text, CRUD (Steps 3.1-3.16)</td>
+          <td style="font-size:0.85em;opacity:0.8;">tests/PD-462/PD-462-addresses.spec.ts</td>
+          <td style="text-align:center;"><span style="background:#00e67620;color:#00e676;padding:2px 8px;border-radius:4px;font-weight:600;font-size:0.85em;">PASS</span></td>
+        </tr>
+
+        <tr>
+          <td style="font-weight:600;">AC-5</td>
+          <td>Section 4: Details &gt; Schedules &amp; Changes - Data timeline, status badges, expand details (Steps 4.1-4.8)</td>
+          <td style="font-size:0.85em;opacity:0.8;">tests/PD-462/PD-462-schedules-changes.spec.ts</td>
+          <td style="text-align:center;"><span style="background:#e9456020;color:#e94560;padding:2px 8px;border-radius:4px;font-weight:600;font-size:0.85em;">FAIL</span></td>
+        </tr>
+
+        <tr>
+          <td style="font-weight:600;">AC-6</td>
+          <td>Section 5: Details &gt; Others - Non-disclosure, Data Disclosure, Block marketing restrictions (Steps 5.1-5.6)</td>
+          <td style="font-size:0.85em;opacity:0.8;">tests/PD-462/PD-462-others.spec.ts</td>
+          <td style="text-align:center;"><span style="background:#00e67620;color:#00e676;padding:2px 8px;border-radius:4px;font-weight:600;font-size:0.85em;">PASS</span></td>
+        </tr>
+
+        <tr>
+          <td style="font-weight:600;">AC-7</td>
+          <td>Section 6: Customer Categories Validation - Category-specific field display (Steps 6.1-6.3)</td>
+          <td style="font-size:0.85em;opacity:0.8;"><span style="color:#ffc107;">—</span></td>
+          <td style="text-align:center;"><span style="background:#ffc10720;color:#ffc107;padding:2px 8px;border-radius:4px;font-weight:600;font-size:0.85em;">GAP</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Test Results Summary</h2>
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th>Value</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="pass-text">Passed</td>
+          <td class="pass-text">41</td>
+        </tr>
+        <tr>
+          <td class="fail-text">Failed</td>
+          <td class="fail-text">1</td>
+        </tr>
+        <tr>
+          <td>Total</td>
+          <td>42</td>
+        </tr>
+        <tr>
+          <td>Duration</td>
+          <td>3m 40s</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <footer>QA Agent MCP — Audit Report</footer>
+  </div>
+</body>
+</html>

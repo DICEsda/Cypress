@@ -1,0 +1,412 @@
+﻿<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agentic Architecture (Proof of Concept)</title>
+  <link rel="stylesheet" href="https://stackedit.io/style.css" />
+</head>
+
+<body class="stackedit">
+  <div class="stackedit__left">
+    <div class="stackedit__toc">
+      
+<ul>
+<li><a href="#qa-agent-mcp-server-—-agentic-architecture-proof-of-concept">QA Agent MCP Server — Agentic Architecture (Proof of Concept)</a>
+<ul>
+<li><a href="#table-of-contents">Table of Contents</a></li>
+<li><a href="#design-philosophy">Design Philosophy</a></li>
+<li><a href="#why-multi-agent">Why Multi-Agent?</a></li>
+<li><a href="#team-ownership">Team ownership</a></li>
+<li><a href="#agentic-layers">Agentic Layers</a></li>
+<li><a href="#technology-stack">Technology Stack</a></li>
+<li><a href="#agent-specifications">Agent Specifications</a></li>
+<li><a href="#communication-protocol">Communication Protocol</a></li>
+<li><a href="#scenario-walkthroughs">Scenario Walkthroughs</a></li>
+<li><a href="#poc-scope">PoC Scope</a></li>
+</ul>
+</li>
+</ul>
+
+    </div>
+  </div>
+  <div class="stackedit__right">
+    <div class="stackedit__html">
+      <h1 id="qa-agent-mcp-server-—-agentic-architecture-proof-of-concept">QA Agent MCP Server — Agentic Architecture (Proof of Concept)</h1>
+<p><strong>Goal:</strong> Build a multi-agent QA system where six specialized agents — orchestrated through Claude Code’s skill system — automate test generation, execution, and reporting for the WasteHero staging application.</p>
+<p><strong>Architecture:</strong> Hub-and-spoke multi-agent system.<br>
+An Orchestrator Agent dispatches work to five specialist agents (Analysis, Inspector, Generator, Executor, Reporter), each defined as a Claude Code skill backed by dedicated MCP tools. The MCP server provides deterministic tooling; Claude provides intelligence.</p>
+<p><strong>Everything runs locally.</strong><br>
+There is no cloud hosting, no remote server, no container to deploy.</p>
+<ul>
+<li>The MCP server is a local Node.js process that Claude Code spawns as a child process on the developer’s machine.</li>
+<li>Communication happens over stdio (stdin/stdout pipes). The server lives for the duration of the Claude Code session and dies when the session ends.</li>
+<li>The only outbound network calls are made by the tools themselves — <code>fetch_jira_ticket</code> calls Jira Cloud over HTTPS, and <code>inspect_page</code> launches a local headless Playwright browser.</li>
+</ul>
+<p>Cost: $0 additional infrastructure.</p>
+<hr>
+<h2 id="table-of-contents">Table of Contents</h2>
+<ol>
+<li><a href="#design-philosophy">Design Philosophy</a></li>
+<li><a href="#agentic-layers">Agentic Layers</a></li>
+<li><a href="#architecture-diagrams">Architecture Diagrams</a></li>
+<li><a href="#technology-stack">Technology Stack</a></li>
+<li><a href="#agent-specifications">Agent Specifications</a></li>
+<li><a href="#communication-protocol">Communication Protocol</a></li>
+<li><a href="#scenario-walkthroughs">Scenario Walkthroughs</a></li>
+<li><a href="#poc-scope">PoC Scope</a></li>
+<li><a href="#out-of-scope-deferred">Out of Scope (Deferred)</a></li>
+</ol>
+<hr>
+<h2 id="design-philosophy">Design Philosophy</h2>
+<p>The v1 design positioned the MCP server as a passive tool provider, Claude called tools one at a time, reasoning about each step.</p>
+<p>This  PoC evolves that into a <strong>multi-agent architecture</strong> with three core principles increased modularity, making adding new skills like notify agent simple:</p>
+
+<table>
+<thead>
+<tr>
+<th>Principle</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Separation of Concerns</strong></td>
+<td>Each agent owns one domain. The Analysis Agent never writes code. The Generator Agent never runs tests. Clean boundaries.</td>
+</tr>
+<tr>
+<td><strong>Workflow-Driven Orchestration</strong></td>
+<td>The Orchestrator Agent follows predefined workflows (pipelines) for common tasks, dispatching agents in the right order with the right inputs.</td>
+</tr>
+<tr>
+<td><strong>Skill-as-Agent</strong></td>
+<td>Each agent is a Claude Code skill (<a href="http://SKILL.md">SKILL.md</a>) with specific instructions, constraints, and tool permissions. Claude Code’s Task tool dispatches them as independent sub-agent sessions.</td>
+</tr>
+</tbody>
+</table><h2 id="why-multi-agent">Why Multi-Agent?</h2>
+
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Single-Agent (v1) (before)</th>
+<th>Multi-Agent (v2)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Context</td>
+<td>Claude sees everything in one massive window</td>
+<td>Each agent sees only its domain</td>
+</tr>
+<tr>
+<td>Input mix</td>
+<td>Conventions, Jira, DOM, code, and results all mixed together</td>
+<td>Analysis → Jira only. Generator → code only. Executor → results only.</td>
+</tr>
+<tr>
+<td>Risk</td>
+<td>Context confusion, lost instructions</td>
+<td>Focused scope, reliable output</td>
+</tr>
+<tr>
+<td>Auditability</td>
+<td>One prompt to review</td>
+<td>Each agent is a separate, auditable document</td>
+</tr>
+<tr>
+<td>Reproducibility</td>
+<td>Depends on what else is in context</td>
+<td>Same skill, same behavior, every time</td>
+</tr>
+</tbody>
+</table><h2 id="team-ownership">Team ownership</h2>
+<p><strong>Each agent is a plain-text Markdown file. Anyone on the team can open it, read the instructions the AI follows, and suggest changes through a normal pull request.</strong></p>
+<p><strong>One meeting with a domain expert (Probably Jack Spinola) is enough to define an agent’s behavior. That knowledge is captured once and executed the same way every time.</strong></p>
+<p><strong>Every change is version-controlled and diffable in Git.</strong></p>
+<h2 id="agentic-layers">Agentic Layers</h2>
+<p>The system is organized into four layers, from user-facing to infrastructure: - See the diagrams</p>
+<h3 id="agent-architecture">Agent Architecture</h3>
+<p><strong>[Diagram 2: agent-layer-detail]</strong> — Hub-and-spoke view of the Orchestrator Agent<br>
+at center, dispatching to 5 specialist agents. Each agent box shows its domain,<br>
+permitted MCP tools, expected input, and output. Arrows numbered 1-5 show the<br>
+sequential dispatch order for the Full Test Generation Pipeline workflow.</p>
+<hr>
+<h2 id="technology-stack">Technology Stack</h2>
+
+<table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Technology</th>
+<th>Version</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Runtime</strong></td>
+<td>Node.js</td>
+<td>18+</td>
+<td>Server execution environment</td>
+</tr>
+<tr>
+<td><strong>Language</strong></td>
+<td>TypeScript</td>
+<td>^5.3.3</td>
+<td>Type-safe tool implementations</td>
+</tr>
+<tr>
+<td><strong>MCP Framework</strong></td>
+<td>@modelcontextprotocol/sdk</td>
+<td>latest</td>
+<td>MCP server + tool registration</td>
+</tr>
+<tr>
+<td><strong>Schema Validation</strong></td>
+<td>Zod (v4)</td>
+<td>latest</td>
+<td>Tool input/output validation</td>
+</tr>
+<tr>
+<td><strong>Test Framework</strong></td>
+<td>Playwright</td>
+<td>^1.58.2</td>
+<td>Page inspection + test execution</td>
+</tr>
+<tr>
+<td><strong>Issue Tracking</strong></td>
+<td>Jira Cloud REST API</td>
+<td>v3</td>
+<td>Fetch tickets + acceptance criteria</td>
+</tr>
+<tr>
+<td><strong>Agent System</strong></td>
+<td>Claude Code Skills</td>
+<td>—</td>
+<td>Agent definitions (<a href="http://SKILL.md">SKILL.md</a> files)</td>
+</tr>
+<tr>
+<td><strong>Agent Dispatch</strong></td>
+<td>Claude Code Task tool</td>
+<td>—</td>
+<td>Sub-agent session management</td>
+</tr>
+<tr>
+<td><strong>Report Hosting</strong></td>
+<td>GitHub Pages</td>
+<td>—</td>
+<td>Static HTML audit report hosting</td>
+</tr>
+</tbody>
+</table><h3 id="dependency-graph">Dependency Graph</h3>
+<p><strong>[Diagram 3: Complete tech stack]</strong> — Dependency graph showing how the MCP server’s entry<br>
+point connects to core dependencies:</p>
+<ul>
+<li>(@modelcontextprotocol/sdk, Zod, dotenv)</li>
+<li>tool implementations (Jira Client, Playwright Inspector, FS/Process tools, HTML Renderer)</li>
+<li>the Claude Code ecosystem (skills directory, opencode.json, Task tool),</li>
+<li>external services (Jira Cloud, WasteHero Staging, GitHub Pages), and</li>
+<li>reused existing project assets (error-classifier.ts, test-reporter.ts, type definitions, page objects, <a href="http://AGENTS.md">AGENTS.md</a>).</li>
+</ul>
+<hr>
+<h2 id="agent-specifications">Agent Specifications</h2>
+<blockquote>
+<p>Full agent specifications are in <a href="./02-agent-specifications.md">02-agent-specifications.md</a></p>
+</blockquote>
+<h3 id="summary-table">Summary Table</h3>
+
+<table>
+<thead>
+<tr>
+<th>Agent</th>
+<th>Skill Name</th>
+<th>Tools</th>
+<th>Model Fit</th>
+<th>Input</th>
+<th>Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Orchestrator</strong></td>
+<td>qa-orchestrator</td>
+<td>(none — dispatches only)</td>
+<td>Main session</td>
+<td>User request</td>
+<td>Final result to user</td>
+</tr>
+<tr>
+<td><strong>Analysis</strong></td>
+<td>qa-analysis</td>
+<td>fetch_jira_ticket, read_conventions</td>
+<td>Lightweight</td>
+<td>Ticket ID</td>
+<td>Parsed ACs + conventions</td>
+</tr>
+<tr>
+<td><strong>Inspector</strong></td>
+<td>qa-inspector</td>
+<td>inspect_page, list_page_objects, refresh_auth</td>
+<td>Lightweight</td>
+<td>Page path</td>
+<td>DOM structure + selectors + POMs</td>
+</tr>
+<tr>
+<td><strong>Generator</strong></td>
+<td>qa-generator</td>
+<td>write_test_file, validate_typescript, read_conventions</td>
+<td>Powerful (Sonnet)</td>
+<td>ACs + page data + POMs</td>
+<td>.spec.ts files</td>
+</tr>
+<tr>
+<td><strong>Executor</strong></td>
+<td>qa-executor</td>
+<td>run_tests, get_test_results, get_failure_details, get_coverage_map</td>
+<td>Lightweight</td>
+<td>Test targets</td>
+<td>Results + classifications</td>
+</tr>
+<tr>
+<td><strong>Reporter</strong></td>
+<td>qa-reporter</td>
+<td>generate_audit_html, publish_report</td>
+<td>Lightweight</td>
+<td>Results + ACs</td>
+<td>HTML report + URL</td>
+</tr>
+</tbody>
+</table><hr>
+<h2 id="communication-protocol">Communication Protocol</h2>
+<h3 id="hub-and-spoke-data-flow">Hub-and-Spoke Data Flow</h3>
+<p>The Orchestrator Agent is the central hub. It passes data between agents explicitly — agents never communicate directly.</p>
+<pre><code>Orchestrator dispatches Analysis Agent
+  → receives: { acceptanceCriteria[], conventions }
+
+Orchestrator dispatches Inspector Agent
+  → passes: page path from Jira ticket
+  → receives: { elements[], pageObjects[], selectors }
+
+Orchestrator dispatches Generator Agent
+  → passes: ACs + page data + POMs + conventions (all from previous agents)
+  → receives: { generatedFiles[], validationResults, coverageMap }
+
+Orchestrator dispatches Executor Agent
+  → passes: generated file paths
+  → receives: { passed, failed, skipped, failures[], coverageMap }
+
+Orchestrator dispatches Reporter Agent
+  → passes: test results + ACs + coverage data
+  → receives: { reportPath, reportUrl, summary }
+</code></pre>
+<h2 id="scenario-walkthroughs">Scenario Walkthroughs</h2>
+<blockquote>
+<p>Full sequence diagrams for all scenarios are in <a href="./03-sequence-diagrams.md">03-sequence-diagrams.md</a></p>
+</blockquote>
+<h3 id="supported-current-workflows">Supported current Workflows</h3>
+
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Workflow</th>
+<th>Trigger</th>
+<th>Agents Involved</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>Full Test Generation Pipeline</strong></td>
+<td>“Generate tests for PD-043”</td>
+<td>All 6 agents</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>Execute and Report</strong></td>
+<td>“Run tests for FR-020 and report”</td>
+<td>Executor → Reporter</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>Inspect and Analyze</strong></td>
+<td>“What’s on the customers page?”</td>
+<td>Inspector only</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>Fix Failing Tests</strong></td>
+<td>“Why are FR-020 tests failing?”</td>
+<td>Executor → Analysis</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>Coverage Audit</strong></td>
+<td>“Generate coverage report for PD-042”</td>
+<td>Analysis → Executor → Reporter</td>
+</tr>
+</tbody>
+</table><hr>
+<h2 id="poc-scope">PoC Scope</h2>
+<h3 id="in-scope-phase-1">In Scope (Phase 1)</h3>
+<ul>
+<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled=""> MCP server with 13 tools registered via @modelcontextprotocol/sdk</li>
+<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled=""> 6 <a href="http://SKILL.md">SKILL.md</a> files (one per agent)</li>
+<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled=""> Workflow 1: Full Test Generation Pipeline (end-to-end demo) with one FR</li>
+<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled=""> Workflow 2: Execute and Report</li>
+<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled=""> opencode.json registration for the MCP server</li>
+<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled=""> Token-optimized tool responses (summary mode by default)</li>
+<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled=""> Structured error handling for all tools</li>
+<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled=""> .env configuration for Jira credentials</li>
+</ul>
+<h3 id="out-of-scope-deferred-to-post-poc">Out of Scope (Deferred to Post-PoC)</h3>
+
+<table>
+<thead>
+<tr>
+<th>Enhancement</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rate limiting / throttling</td>
+<td>Prevent agents from overwhelming the application or external APIs during test execution.</td>
+</tr>
+<tr>
+<td>Selector stability scoring</td>
+<td>Score each selector by type and fragility so generators prefer stable locators over brittle ones.</td>
+</tr>
+<tr>
+<td>Concurrent usage handling</td>
+<td>File locking to prevent conflicts when multiple team members run the MCP server simultaneously.</td>
+</tr>
+<tr>
+<td>Degraded / offline mode</td>
+<td>Graceful fallback when external services (Jira, app under test) are unavailable or unreachable.</td>
+</tr>
+<tr>
+<td>Slack notifications</td>
+<td>Push test run summaries and failure alerts to a Slack channel in real time.</td>
+</tr>
+<tr>
+<td>Auto-filing Jira bugs</td>
+<td>Automatically create Jira tickets from classified test failures with reproduction steps attached.</td>
+</tr>
+<tr>
+<td>Google Sheets / Drive integration</td>
+<td>Upload test results and coverage reports (videoes/pictures) to shared drives — foundation already exists in lib/reporters/.</td>
+</tr>
+<tr>
+<td>Multi-role testing</td>
+<td>Support multiple storageState files to test different user roles (admin, viewer, operator) in the same run.</td>
+</tr>
+</tbody>
+</table>
+    </div>
+  </div>
+</body>
+
+</html>
